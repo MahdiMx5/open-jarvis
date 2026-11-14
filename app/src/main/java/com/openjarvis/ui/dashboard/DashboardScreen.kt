@@ -75,6 +75,14 @@ import android.app.Activity
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.media.MediaPlayer
+import android.media.MediaRecorder
+import java.io.File
+import androidx.compose.material.icons.filled.Stop
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Delete
+import android.content.pm.PackageManager
+import androidx.core.content.ContextCompat
 import android.net.Uri
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.UserProfileChangeRequest
@@ -123,6 +131,10 @@ fun DashboardScreen(
     var attachedFileContent by remember { mutableStateOf<String?>(null) }
     var fileLoading by remember { mutableStateOf(false) }
     var fileError by remember { mutableStateOf<String?>(null) }
+    var voiceRecorder by remember { mutableStateOf<MediaRecorder?>(null) }
+    var isRecordingVoice by remember { mutableStateOf(false) }
+    var pendingVoicePath by remember { mutableStateOf<String?>(null) }
+    var voiceError by remember { mutableStateOf<String?>(null) }
     val coroutineScope = rememberCoroutineScope()
     val textFilePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
@@ -212,6 +224,68 @@ fun DashboardScreen(
         val matchesQuery = historyQuery.isBlank() || thread.title.contains(historyQuery, true) || thread.messages.any { it.text.contains(historyQuery, true) }
         val matchesFavorite = !favoritesOnly || thread.messages.any { it.isFavorite }
         matchesQuery && matchesFavorite
+    }
+
+
+    fun startVoiceRecording() {
+        if (ContextCompat.checkSelfPermission(context, android.Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            voiceError = "اجازهٔ میکروفون لازم است."
+            return
+        }
+        try {
+            val output = File(context.cacheDir, "voice_" + System.currentTimeMillis() + ".m4a")
+            val recorder = MediaRecorder(context)
+            recorder.setAudioSource(MediaRecorder.AudioSource.MIC)
+            recorder.setOutputFormat(MediaRecorder.OutputFormat.MPEG_4)
+            recorder.setAudioEncoder(MediaRecorder.AudioEncoder.AAC)
+            recorder.setOutputFile(output.absolutePath)
+            recorder.prepare()
+            recorder.start()
+            voiceRecorder = recorder
+            pendingVoicePath = output.absolutePath
+            isRecordingVoice = true
+            voiceError = null
+        } catch (error: Exception) {
+            voiceRecorder?.release()
+            voiceRecorder = null
+            isRecordingVoice = false
+            voiceError = "شروع ضبط ناموفق بود."
+        }
+    }
+    fun stopVoiceRecording() {
+        val recorder = voiceRecorder ?: return
+        try {
+            recorder.stop()
+        } catch (error: Exception) {
+            pendingVoicePath?.let { File(it).delete() }
+            pendingVoicePath = null
+            voiceError = "ضبط کامل نشد؛ دوباره تلاش کن."
+        } finally {
+            runCatching { recorder.release() }
+            voiceRecorder = null
+            isRecordingVoice = false
+        }
+    }
+    fun sendVoiceMessage() {
+        val path = pendingVoicePath ?: return
+        if (!File(path).exists() || File(path).length() == 0L) {
+            voiceError = "فایل صوتی معتبر نیست."
+            return
+        }
+        append("user", "voice://" + path)
+        pendingVoicePath = null
+        voiceError = null
+    }
+    fun playVoiceMessage(path: String) {
+        runCatching {
+            MediaPlayer().apply {
+                setDataSource(path)
+                setOnCompletionListener { it.release() }
+                setOnErrorListener { player, _, _ -> player.release(); true }
+                prepare()
+                start()
+            }
+        }.onFailure { voiceError = "پخش پیام صوتی ناموفق بود." }
     }
 
     fun sendMessage() {
@@ -362,6 +436,7 @@ fun DashboardScreen(
                             MessageBubble(
                                 message = message,
                                 colors = colors,
+                                onPlayAudio = { path -> playVoiceMessage(path) },
                                 onFavorite = {
                                     val threadId = currentThreadId
                                     if (threadId != null) {
@@ -425,8 +500,8 @@ fun DashboardScreen(
                     ) {
                         Icon(Icons.Default.AttachFile, contentDescription = "پیوست فایل متنی", tint = colors.text)
                     }
-                    IconButton(onClick = onStartOverlay) {
-                        Icon(Icons.Default.Mic, contentDescription = "فرمان صوتی", tint = colors.text)
+                    IconButton(onClick = { if (isRecordingVoice) stopVoiceRecording() else if (pendingVoicePath == null) startVoiceRecording() }, enabled = !waitingForResponse) {
+                        Icon(if (isRecordingVoice) Icons.Default.Stop else Icons.Default.Mic, contentDescription = if (isRecordingVoice) "توقف ضبط پیام صوتی" else "ضبط پیام صوتی", tint = if (isRecordingVoice) Color(0xFFFF6688) else colors.text)
                     }
                     BasicTextField(
                         value = input,
@@ -443,7 +518,12 @@ fun DashboardScreen(
                             }
                         }
                     )
-                    IconButton(onClick = { sendMessage() }, enabled = input.isNotBlank() && !waitingForResponse) {
+                    if (pendingVoicePath != null && !isRecordingVoice) {
+                        IconButton(onClick = { pendingVoicePath?.let { File(it).delete() }; pendingVoicePath = null }) {
+                            Icon(Icons.Default.Delete, contentDescription = "حذف صدای ضبط‌شده", tint = colors.muted)
+                        }
+                    }
+                    IconButton(onClick = { if (pendingVoicePath != null && !isRecordingVoice) sendVoiceMessage() else sendMessage() }, enabled = !waitingForResponse && (input.isNotBlank() || (pendingVoicePath != null && !isRecordingVoice))) {
                         Icon(
                             Icons.Default.Send,
                             contentDescription = "ارسال",
@@ -733,6 +813,7 @@ private fun MessageBubble(
     message: ChatMessage,
     colors: ChatColors,
     onFavorite: () -> Unit,
+    onPlayAudio: (String) -> Unit,
     onCopy: () -> Unit,
     onShare: () -> Unit
 ) {
@@ -748,7 +829,17 @@ private fun MessageBubble(
             modifier = Modifier.fillMaxWidth(0.88f)
         ) {
             Column(Modifier.padding(horizontal = 14.dp, vertical = 11.dp)) {
-                Text(message.text, color = colors.text, fontSize = 14.sp, lineHeight = 22.sp)
+                if (message.text.startsWith("voice://")) {
+                    val audioPath = message.text.removePrefix("voice://")
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        IconButton(onClick = { onPlayAudio(audioPath) }) {
+                            Icon(Icons.Default.PlayArrow, contentDescription = "پخش پیام صوتی", tint = colors.accent)
+                        }
+                        Text("پیام صوتی", color = colors.text, fontSize = 14.sp)
+                    }
+                } else {
+                    Text(message.text, color = colors.text, fontSize = 14.sp, lineHeight = 22.sp)
+                }
                 Row(
                     modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
                     horizontalArrangement = Arrangement.Start,
