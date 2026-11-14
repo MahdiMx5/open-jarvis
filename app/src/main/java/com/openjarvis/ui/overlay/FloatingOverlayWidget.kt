@@ -17,6 +17,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -56,6 +57,7 @@ fun FloatingOverlayWidget(
     suggestions: List<String> = emptyList(),
     onCommand: (String) -> Unit,
     onCollapse: () -> Unit,
+    onClose: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     var isExpanded by remember { mutableStateOf(false) }
@@ -128,6 +130,11 @@ fun FloatingOverlayWidget(
                     voiceManager?.stopSpeaking()
                     isExpanded = false
                     onCollapse()
+                },
+                onClose = {
+                    voiceManager?.stopListening()
+                    voiceManager?.stopSpeaking()
+                    onClose()
                 },
                 modifier = modifier
             )
@@ -242,6 +249,7 @@ private fun ExpandedOverlay(
     onVoicePressStart: () -> Unit,
     onVoicePressEnd: () -> Unit,
     onCollapse: () -> Unit,
+    onClose: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val stepText = when (agentState) {
@@ -307,12 +315,21 @@ private fun ExpandedOverlay(
                         )
                     }
 
-                    IconButton(onClick = onCollapse) {
-                        Icon(
-                            imageVector = Icons.Default.KeyboardArrowDown,
-                            contentDescription = "جمع کردن پنجره",
-                            tint = VoidColor.TextDisabled
-                        )
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        IconButton(onClick = onCollapse) {
+                            Icon(
+                                imageVector = Icons.Default.KeyboardArrowDown,
+                                contentDescription = "کوچک‌کردن پنجره",
+                                tint = VoidColor.TextDisabled
+                            )
+                        }
+                        IconButton(onClick = onClose) {
+                            Icon(
+                                imageVector = Icons.Default.Close,
+                                contentDescription = "بستن کامل جارویس",
+                                tint = VoidColor.Red
+                            )
+                        }
                     }
                 }
 

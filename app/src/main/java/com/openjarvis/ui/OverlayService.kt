@@ -197,7 +197,8 @@ class OverlayService : LifecycleService(), SavedStateRegistryOwner {
                                 voiceManager = voiceManager,
                                 recentTasks = recentTaskItems,
                                 onCommand = { command -> executeCommand(command) },
-                                onCollapse = {}
+                                onCollapse = {},
+                                onClose = { stopSelf() }
                             )
                         }
                     }
