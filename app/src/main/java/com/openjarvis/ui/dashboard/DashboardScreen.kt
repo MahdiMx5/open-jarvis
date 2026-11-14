@@ -233,7 +233,8 @@ fun DashboardScreen(
             return
         }
         try {
-            val output = File(context.cacheDir, "voice_" + System.currentTimeMillis() + ".m4a")
+            val voiceDir = File(context.filesDir, "voice_messages").apply { mkdirs() }
+            val output = File(voiceDir, "voice_" + System.currentTimeMillis() + ".m4a")
             val recorder = MediaRecorder(context)
             recorder.setAudioSource(MediaRecorder.AudioSource.MIC)
             recorder.setOutputFormat(MediaRecorder.OutputFormat.MPEG_4)
