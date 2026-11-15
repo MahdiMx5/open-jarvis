@@ -84,6 +84,8 @@ import androidx.compose.material.icons.filled.Delete
 import android.content.pm.PackageManager
 import androidx.core.content.ContextCompat
 import android.net.Uri
+import android.provider.OpenableColumns
+import org.json.JSONObject
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.UserProfileChangeRequest
 import com.openjarvis.ui.auth.AuthActivity
@@ -129,6 +131,8 @@ fun DashboardScreen(
     var input by remember { mutableStateOf("") }
     var attachedFileName by remember { mutableStateOf<String?>(null) }
     var attachedFileContent by remember { mutableStateOf<String?>(null) }
+    var attachedFileUri by remember { mutableStateOf<Uri?>(null) }
+    var attachedFileMime by remember { mutableStateOf<String?>(null) }
     var fileLoading by remember { mutableStateOf(false) }
     var fileError by remember { mutableStateOf<String?>(null) }
     var voiceRecorder by remember { mutableStateOf<MediaRecorder?>(null) }
@@ -136,28 +140,31 @@ fun DashboardScreen(
     var pendingVoicePath by remember { mutableStateOf<String?>(null) }
     var voiceError by remember { mutableStateOf<String?>(null) }
     val coroutineScope = rememberCoroutineScope()
-    val textFilePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+    val anyFilePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
-            runCatching {
-                context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
-            }
+            runCatching { context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
             fileLoading = true
             fileError = null
             coroutineScope.launch {
-                val loaded = withContext(Dispatchers.IO) {
+                val result = withContext(Dispatchers.IO) {
                     runCatching {
-                        context.contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use {
-                            it.readText().take(80000)
-                        } ?: throw IllegalStateException("خواندن فایل ممکن نشد")
+                        val mime = context.contentResolver.getType(uri) ?: "application/octet-stream"
+                        val name = context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
+                            if (cursor.moveToFirst()) cursor.getString(0) else null
+                        } ?: uri.lastPathSegment?.substringAfterLast(':') ?: "فایل پیوست"
+                        val content = if (mime.startsWith("text/") || mime == "application/json" || mime == "application/xml") {
+                            context.contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use { it.readText().take(80000) }
+                        } else null
+                        Triple(name, mime, content)
                     }
                 }
                 fileLoading = false
-                loaded.onSuccess { content ->
-                    attachedFileName = uri.lastPathSegment?.substringAfterLast(':') ?: "فایل متنی"
-                    attachedFileContent = content
-                }.onFailure { error ->
-                    fileError = error.localizedMessage ?: "خواندن فایل ناموفق بود"
-                }
+                result.onSuccess { item ->
+                    attachedFileName = item.first
+                    attachedFileMime = item.second
+                    attachedFileContent = item.third
+                    attachedFileUri = uri
+                }.onFailure { error -> fileError = error.localizedMessage ?: "دسترسی به فایل ناموفق بود" }
             }
         }
     }
@@ -291,18 +298,25 @@ fun DashboardScreen(
 
     fun sendMessage() {
         val message = input.trim()
-        if ((message.isEmpty() && attachedFileContent.isNullOrBlank()) || waitingForResponse || fileLoading) return
+        if ((message.isEmpty() && attachedFileUri == null) || waitingForResponse || fileLoading) return
         val fileContent = attachedFileContent
         val fileName = attachedFileName
-        val request = if (!fileContent.isNullOrBlank()) {
-            "$message\n\nمحتوای فایل پیوست‌شده ($fileName):\n$fileContent"
-        } else message
-        val displayMessage = if (!fileName.isNullOrBlank()) {
-            (message.ifBlank { "لطفاً این فایل را بررسی کن." }) + "\n\n📎 $fileName"
+        val fileMime = attachedFileMime
+        val fileUri = attachedFileUri
+        val request = buildString {
+            append(message.ifBlank { "فایل به گفت‌وگو پیوست شد." })
+            if (!fileContent.isNullOrBlank()) append("\n\nمتن فایل ($fileName):\n$fileContent")
+            if (fileUri != null) append("\n\nفایل پیوست: $fileName، نوع $fileMime. اگر محتوای فایل قابل خواندن نیست، صریح اعلام کن و ادعای بررسی آن را نکن.")
+        }
+        val displayMessage = if (fileUri != null) {
+            "attachment://" + JSONObject().put("uri", fileUri.toString()).put("name", fileName).put("mime", fileMime).toString() +
+                if (message.isBlank()) "" else "\n$message"
         } else message
         input = ""
         attachedFileName = null
         attachedFileContent = null
+        attachedFileUri = null
+        attachedFileMime = null
         append("user", displayMessage)
         waitingForResponse = true
         agent.executeTask(request, responseMode, tone)
@@ -438,6 +452,12 @@ fun DashboardScreen(
                                 message = message,
                                 colors = colors,
                                 onPlayAudio = { path -> playVoiceMessage(path) },
+                                onOpenAttachment = { uri, mime ->
+                                    runCatching {
+                                        val viewIntent = Intent(Intent.ACTION_VIEW).apply { setDataAndType(uri, mime); addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION) }
+                                        context.startActivity(Intent.createChooser(viewIntent, "بازکردن فایل پیوست"))
+                                    }.onFailure { fileError = "برنامه‌ای برای بازکردن این فایل پیدا نشد." }
+                                },
                                 onFavorite = {
                                     val threadId = currentThreadId
                                     if (threadId != null) {
@@ -478,6 +498,8 @@ fun DashboardScreen(
                         if (!fileLoading) {
                             attachedFileName = null
                             attachedFileContent = null
+                            attachedFileUri = null
+                            attachedFileMime = null
                             fileError = null
                         }
                     }.padding(horizontal = 20.dp, vertical = 4.dp)
@@ -496,10 +518,10 @@ fun DashboardScreen(
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     IconButton(
-                        onClick = { textFilePicker.launch(arrayOf("text/*", "application/json", "application/xml")) },
+                        onClick = { anyFilePicker.launch(arrayOf("*/*")) },
                         enabled = !fileLoading && !waitingForResponse
                     ) {
-                        Icon(Icons.Default.AttachFile, contentDescription = "پیوست فایل متنی", tint = colors.text)
+                        Icon(Icons.Default.AttachFile, contentDescription = "پیوست هر نوع فایل", tint = colors.text)
                     }
                     IconButton(onClick = { if (isRecordingVoice) stopVoiceRecording() else if (pendingVoicePath == null) startVoiceRecording() }, enabled = !waitingForResponse) {
                         Icon(if (isRecordingVoice) Icons.Default.Stop else Icons.Default.Mic, contentDescription = if (isRecordingVoice) "توقف ضبط پیام صوتی" else "ضبط پیام صوتی", tint = if (isRecordingVoice) Color(0xFFFF6688) else colors.text)
@@ -815,6 +837,7 @@ private fun MessageBubble(
     colors: ChatColors,
     onFavorite: () -> Unit,
     onPlayAudio: (String) -> Unit,
+    onOpenAttachment: (Uri, String) -> Unit,
     onCopy: () -> Unit,
     onShare: () -> Unit
 ) {
@@ -830,7 +853,20 @@ private fun MessageBubble(
             modifier = Modifier.fillMaxWidth(0.88f)
         ) {
             Column(Modifier.padding(horizontal = 14.dp, vertical = 11.dp)) {
-                if (message.text.startsWith("voice://")) {
+                if (message.text.startsWith("attachment://")) {
+                    runCatching {
+                        val metadata = JSONObject(message.text.removePrefix("attachment://").substringBefore("\n"))
+                        val uri = Uri.parse(metadata.getString("uri"))
+                        val name = metadata.optString("name", "فایل پیوست")
+                        val mime = metadata.optString("mime", "application/octet-stream")
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            IconButton(onClick = { onOpenAttachment(uri, mime) }) { Icon(Icons.Default.AttachFile, contentDescription = "بازکردن فایل", tint = colors.accent) }
+                            Column { Text(name, color = colors.text, fontSize = 13.sp, maxLines = 2, overflow = TextOverflow.Ellipsis); Text(mime, color = colors.muted, fontSize = 10.sp) }
+                        }
+                    }.onFailure { Text("پیوست قدیمی یا نامعتبر است.", color = colors.muted, fontSize = 12.sp) }
+                    val extraText = message.text.substringAfter("\n", "")
+                    if (extraText.isNotBlank()) Text(extraText, color = colors.text, fontSize = 14.sp)
+                } else if (message.text.startsWith("voice://")) {
                     val audioPath = message.text.removePrefix("voice://")
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         IconButton(onClick = { onPlayAudio(audioPath) }) {
