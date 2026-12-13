@@ -496,7 +496,7 @@ class OverlayService : LifecycleService(), SavedStateRegistryOwner {
                             )
                             startActivity(intent)
                         }.fold(
-                            onSuccess = { "در حال باز کردن «${track.title}» با موزیک‌پلیر پیش‌فرض گوشی هستم." },
+                            onSuccess = { if (requestedPlayer.isNullOrBlank()) "در حال باز کردن «${track.title}» با موزیک‌پلیر انتخاب‌شده هستم." else "در حال باز کردن «${track.title}» با برنامهٔ $requestedPlayer هستم." },
                             onFailure = { "آهنگ پیدا شد، اما باز کردن موزیک‌پلیر ممکن نشد." }
                         )
                     }
