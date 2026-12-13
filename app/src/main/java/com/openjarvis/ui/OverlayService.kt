@@ -330,7 +330,7 @@ class OverlayService : LifecycleService(), SavedStateRegistryOwner {
         }
 
         val normalized = text.lowercase(Locale.ROOT).replace('‌', ' ')
-        val wakePhrases = listOf("سلام جارویس", "سلام جاویس", "hey jarvis", "hi jarvis", "جارویس")
+        val wakePhrases = listOf("سلام جارویس", "سلام جاویس", "hey jarvis", "hi jarvis", "hola jarvis", "oye jarvis", "hallo jarvis", "jarvis", "جارویس")
         val phrase = wakePhrases.firstOrNull { normalized.contains(it) }
         if (phrase == null) {
             scheduleWakeListening(500L)
