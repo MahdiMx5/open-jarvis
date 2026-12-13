@@ -108,6 +108,9 @@ dependencies {
     implementation 'androidx.work:work-runtime-ktx:2.9.0'
     implementation 'com.google.mlkit:text-recognition:16.0.0'
     implementation 'org.jsoup:jsoup:1.17.2'
+    // Apache-2.0 offline multilingual speech recognition (Farsi, Spanish, German).
+    implementation 'net.java.dev.jna:jna:5.18.1@aar'
+    implementation 'com.alphacephei:vosk-android:0.3.75@aar'
     ksp 'androidx.room:room-compiler:2.6.1'
 
     testImplementation 'junit:junit:4.13.2'
