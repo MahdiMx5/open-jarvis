@@ -1233,9 +1233,8 @@ private fun PermissionRow(
 @Composable
 private fun SupportSection() {
     val context = LocalContext.current
-    val email = "mahdi.heydari.16.az86@gmail.com"
-    val whatsappNumber = "989945168729"
-    val supportMessage = "سلام، برای راه‌اندازی اتصال هوش مصنوعی MX5 به راهنمایی نیاز دارم."
+    val whatsappNumber = "989034002359"
+    val supportMessage = "سلام، برای فعال‌سازی هوش مصنوعی آنلاین در MX5 و دریافت هزینه و راه‌اندازی سرویس راهنمایی می‌خواهم."
 
     Surface(
         modifier = Modifier.fillMaxWidth(),
@@ -1245,52 +1244,28 @@ private fun SupportSection() {
     ) {
         Column(modifier = Modifier.padding(16.dp)) {
             Text(
-                text = "اگر اتصال آنلاین رایگان در دسترس نبود، از این بخش برای دریافت راهنمای راه‌اندازی استفاده کن. کلید API یا رمز حساب را برای پشتیبانی ارسال نکن.",
+                text = "برای فعال‌سازی هوش مصنوعی آنلاین (Cloud یا OpenAI)، از طریق واتساپ با پشتیبانی MX5 در ارتباط باش. هزینه سرویس پیش از فعال‌سازی اعلام می‌شود و تهیه کلید و تنظیم آن توسط پشتیبانی انجام می‌شود.",
                 color = VoidColor.TextSecondary,
                 fontSize = 12.sp
             )
-            Spacer(modifier = Modifier.height(14.dp))
-            Text(
-                text = "ایمیل: $email",
-                color = VoidColor.TextPrimary,
-                fontSize = 13.sp
-            )
             Spacer(modifier = Modifier.height(10.dp))
             Text(
-                text = "ارتباط با پشتیبانی از طریق واتساپ",
+                text = "+98 903 400 2359",
                 color = VoidColor.TextPrimary,
                 fontSize = 13.sp
             )
             Spacer(modifier = Modifier.height(14.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                OutlinedButton(
-                    modifier = Modifier.weight(1f),
-                    onClick = {
-                        val intent = Intent(Intent.ACTION_SENDTO).apply {
-                            data = Uri.parse("mailto:$email")
-                            putExtra(Intent.EXTRA_SUBJECT, "درخواست راه‌اندازی MX5")
-                            putExtra(Intent.EXTRA_TEXT, supportMessage)
+            Button(
+                modifier = Modifier.fillMaxWidth(),
+                onClick = {
+                    val url = "https://wa.me/$whatsappNumber?text=" + Uri.encode(supportMessage)
+                    runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
+                        .onFailure {
+                            android.widget.Toast.makeText(context, "باز کردن واتساپ ممکن نشد.", android.widget.Toast.LENGTH_SHORT).show()
                         }
-                        runCatching { context.startActivity(intent) }
-                            .onFailure {
-                                android.widget.Toast.makeText(context, "برنامه‌ای برای ارسال ایمیل پیدا نشد.", android.widget.Toast.LENGTH_SHORT).show()
-                            }
-                    }
-                ) {
-                    Text("ارسال ایمیل")
                 }
-                Button(
-                    modifier = Modifier.weight(1f),
-                    onClick = {
-                        val url = "https://wa.me/$whatsappNumber?text=" + Uri.encode(supportMessage)
-                        runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
-                            .onFailure {
-                                android.widget.Toast.makeText(context, "باز کردن واتساپ ممکن نشد.", android.widget.Toast.LENGTH_SHORT).show()
-                            }
-                    }
-                ) {
-                    Text("واتساپ")
-                }
+            ) {
+                Text("پشتیبانی واتساپ")
             }
         }
     }
