@@ -146,7 +146,7 @@ class AppBuilderMode(private val context: Context) {
         if (generated.isBlank()) {
             throw IllegalStateException("ساخت فایل ${fileSpec.path} ناموفق بود؛ به‌جای فایل ناقص، پروژه متوقف شد.")
         }
-        return generated.removePrefix("\\u0060\\u0060\\u0060kotlin").removePrefix("\\u0060\\u0060\\u0060gradle").removePrefix("\\u0060\\u0060\\u0060xml").removePrefix("\\u0060\\u0060\\u0060").removeSuffix("\\u0060\\u0060\\u0060").trim()
+        return generated.removePrefix("```kotlin").removePrefix("```gradle").removePrefix("```xml").removePrefix("```").removeSuffix("```").trim()
     }
     
     private fun zipProject(projectDir: File): File {
