@@ -3,8 +3,6 @@ package com.openjarvis.voice
 import android.Manifest
 import android.content.Context
 import android.content.pm.PackageManager
-import android.os.Handler
-import android.os.Looper
 import androidx.core.content.ContextCompat
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -71,7 +69,6 @@ class OfflineVoskSTTEngine(private val context: Context) : STTEngine {
     )
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
-    private val mainHandler = Handler(Looper.getMainLooper())
     private val modelRoot = File(context.noBackupFilesDir, "mx5-speech-models")
     private val http = OkHttpClient.Builder()
         .connectTimeout(30, TimeUnit.SECONDS)
@@ -85,10 +82,12 @@ class OfflineVoskSTTEngine(private val context: Context) : STTEngine {
     private var model: Model? = null
     private var loadedLanguage: String? = null
     private var speechService: SpeechService? = null
+    private var activeRecognizer: Recognizer? = null
     private var currentCallback: ((String?) -> Unit)? = null
     private var currentErrorCallback: ((String) -> Unit)? = null
     private var lastResult: String? = null
     private var startJob: Job? = null
+    private val modelLock = Any()
 
     init {
         runCatching { LibVosk.setLogLevel(LogLevel.WARNINGS) }
@@ -130,6 +129,7 @@ class OfflineVoskSTTEngine(private val context: Context) : STTEngine {
         }
     }
 
+    @Synchronized
     private fun downloadAndInstall(info: ModelInfo) {
         if (isModelInstalledByInfo(info)) return
         val archive = File(modelRoot, "${info.directory}.zip.part")
@@ -164,7 +164,7 @@ class OfflineVoskSTTEngine(private val context: Context) : STTEngine {
             ZipInputStream(BufferedInputStream(FileInputStream(archive))).use { zip ->
                 while (true) {
                     val entry = zip.nextEntry ?: break
-                    val relative = entry.name.replace('\\\\', '/').trimStart('/')
+                    val relative = entry.name.replace('\\', '/').trimStart('/')
                     if (relative.isBlank() || relative.split('/').any { it == ".." }) {
                         zip.closeEntry()
                         continue
@@ -240,12 +240,14 @@ class OfflineVoskSTTEngine(private val context: Context) : STTEngine {
     }
 
     private suspend fun getModel(tag: String): Model = withContext(Dispatchers.IO) {
-        if (loadedLanguage == tag && model != null) return@withContext model!!
-        downloadAndInstall(MODEL_INFO[tag] ?: throw IllegalArgumentException("زبان گفتار پشتیبانی نمی‌شود."))
-        model?.close()
-        model = Model(File(modelRoot, MODEL_INFO.getValue(tag).directory).absolutePath)
-        loadedLanguage = tag
-        model!!
+        synchronized(modelLock) {
+            if (loadedLanguage == tag && model != null) return@synchronized model!!
+            downloadAndInstall(MODEL_INFO[tag] ?: throw IllegalArgumentException("زبان گفتار پشتیبانی نمی‌شود."))
+            model?.close()
+            model = Model(File(modelRoot, MODEL_INFO.getValue(tag).directory).absolutePath)
+            loadedLanguage = tag
+            model!!
+        }
     }
 
     override fun startListening(onResult: (String?) -> Unit, onError: (String) -> Unit) {
@@ -266,6 +268,7 @@ class OfflineVoskSTTEngine(private val context: Context) : STTEngine {
             try {
                 val activeModel = getModel(languageTag)
                 val recognizer = withContext(Dispatchers.IO) { Recognizer(activeModel, SAMPLE_RATE) }
+                activeRecognizer = recognizer
                 val service = withContext(Dispatchers.IO) { SpeechService(recognizer, SAMPLE_RATE) }
                 speechService = service
                 val started = service.startListening(object : RecognitionListener {
@@ -333,6 +336,8 @@ class OfflineVoskSTTEngine(private val context: Context) : STTEngine {
         speechService = null
         runCatching { service.stop() }
         runCatching { service.shutdown() }
+        runCatching { activeRecognizer?.close() }
+        activeRecognizer = null
     }
 
     override fun stop(): String? {
@@ -352,6 +357,8 @@ class OfflineVoskSTTEngine(private val context: Context) : STTEngine {
         listening = false
         startJob?.cancel()
         shutdownSpeechService()
+        runCatching { activeRecognizer?.close() }
+        activeRecognizer = null
         runCatching { model?.close() }
         model = null
         loadedLanguage = null
