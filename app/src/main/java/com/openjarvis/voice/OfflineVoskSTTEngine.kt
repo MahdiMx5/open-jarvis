@@ -70,6 +70,8 @@ class OfflineVoskSTTEngine(private val context: Context) : STTEngine {
     )
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    @Volatile private var runtimeReady = false
+    @Volatile private var runtimeError: String? = null
     private val modelRoot = File(context.noBackupFilesDir, "mx5-speech-models")
     private val http = OkHttpClient.Builder()
         .connectTimeout(30, TimeUnit.SECONDS)
@@ -92,8 +94,14 @@ class OfflineVoskSTTEngine(private val context: Context) : STTEngine {
 
     init {
         runCatching { LibVosk.setLogLevel(LogLevel.WARNINGS) }
+            .onSuccess { runtimeReady = true }
+            .onFailure { error ->
+                runtimeError = error.message ?: "کتابخانهٔ بومی Vosk بارگذاری نشد."
+            }
         modelRoot.mkdirs()
     }
+
+    fun isRuntimeAvailable(): Boolean = runtimeReady
 
     fun setRecognitionLanguage(language: String) {
         languageTag = language.takeIf { MODEL_INFO.containsKey(it) } ?: "fa-IR"
@@ -252,6 +260,10 @@ class OfflineVoskSTTEngine(private val context: Context) : STTEngine {
     }
 
     override fun startListening(onResult: (String?) -> Unit, onError: (String) -> Unit) {
+        if (!runtimeReady) {
+            onError(runtimeError ?: "موتور تشخیص گفتار آفلاین روی این دستگاه آماده نیست.")
+            return
+        }
         if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
             onError("مجوز میکروفون فعال نیست.")
             return
@@ -306,7 +318,10 @@ class OfflineVoskSTTEngine(private val context: Context) : STTEngine {
             } catch (error: Exception) {
                 listening = false
                 shutdownSpeechService()
-                if (error is CancellationException) return@launch
+                if (error is CancellationException) {
+                    clearCallbacks()
+                    return@launch
+                }
                 currentErrorCallback?.invoke(error.message ?: "راه‌اندازی تشخیص گفتار آفلاین ناموفق بود.")
                 clearCallbacks()
             }
