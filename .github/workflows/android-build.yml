@@ -23,6 +23,32 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
+      - name: Download pinned offline Persian TTS model assets
+        run: |
+          set -euo pipefail
+          MODEL_REV="188fd27c7df8a3672f06ccc172885916256b87e6"
+          BASE="https://raw.githubusercontent.com/mallahyari/tiny-ava/$MODEL_REV/android-app/app/src/main/assets"
+          mkdir -p app/src/main/assets/models/en app/src/main/assets/licenses
+          curl --fail --location --retry 4 --retry-delay 2 "$BASE/models/g2p_encoder.onnx" --output app/src/main/assets/models/g2p_encoder.onnx
+          curl --fail --location --retry 4 --retry-delay 2 "$BASE/models/g2p_decoder.onnx" --output app/src/main/assets/models/g2p_decoder.onnx
+          curl --fail --location --retry 4 --retry-delay 2 "$BASE/models/tiny-ava-v2.onnx" --output app/src/main/assets/models/tiny-ava-v2.onnx
+          curl --fail --location --retry 4 --retry-delay 2 "$BASE/models/en/lexicon_en.tsv" --output app/src/main/assets/models/en/lexicon_en.tsv
+          python - <<'PY'
+          from pathlib import Path
+          expected = {
+              "app/src/main/assets/models/g2p_encoder.onnx": 3459754,
+              "app/src/main/assets/models/g2p_decoder.onnx": 5305604,
+              "app/src/main/assets/models/tiny-ava-v2.onnx": 36034045,
+              "app/src/main/assets/models/en/lexicon_en.tsv": 3454357,
+          }
+          for name, size in expected.items():
+              path = Path(name)
+              if not path.is_file() or path.stat().st_size != size:
+                  raise SystemExit(f"Offline voice asset failed size verification: {name}")
+          print("Pinned TinyAva offline voice assets verified.")
+          PY
+          curl --fail --location --retry 3 "https://raw.githubusercontent.com/mallahyari/tiny-ava/$MODEL_REV/LICENSE" --output app/src/main/assets/licenses/TinyAva-Apache-2.0.txt
+
       - name: Set up Java 17
         uses: actions/setup-java@v4
         with:
