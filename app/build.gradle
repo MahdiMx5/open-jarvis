@@ -111,6 +111,8 @@ dependencies {
     // Apache-2.0 offline multilingual speech recognition (Farsi, Spanish, German).
     implementation 'net.java.dev.jna:jna:5.18.1@aar'
     implementation 'com.alphacephei:vosk-android:0.3.75@aar'
+    // Apache-2.0 ONNX Runtime used by the bundled offline Persian voice.
+    implementation 'com.microsoft.onnxruntime:onnxruntime-android:1.20.0'
     ksp 'androidx.room:room-compiler:2.6.1'
 
     testImplementation 'junit:junit:4.13.2'
