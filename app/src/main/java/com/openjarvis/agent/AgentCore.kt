@@ -17,6 +17,7 @@ import com.openjarvis.memory.LongTermMemoryStore
 import com.openjarvis.vision.VisionModule
 import com.openjarvis.search.WebSearchEngine
 import com.openjarvis.local.MusicDownloadManager
+import com.openjarvis.local.MusicPlayerRouter
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
@@ -160,7 +161,8 @@ RULES:
                     }
 
                     if (isMusicPlaybackCommand(safeCommand)) {
-                        val query = extractMusicQuery(safeCommand)
+                        val requestedPlayer = MusicPlayerRouter.requestedPlayerName(safeCommand)
+                        val query = extractMusicQuery(MusicPlayerRouter.stripPlayerClause(safeCommand))
                         _state.value = AgentState.Running("در حال پیدا کردن آهنگ در موسیقی‌های گوشی...")
                         val localTrack = MusicDownloadManager.findLocalTrack(context, query)
                         localTrack.fold(
@@ -169,10 +171,9 @@ RULES:
                                     _state.value = AgentState.Error("این آهنگ در کتابخانهٔ موسیقی گوشی پیدا نشد؛ از گوگل یا اینترنت چیزی پخش نکردم.")
                                 } else {
                                     runCatching {
-                                        val intent = Intent(Intent.ACTION_VIEW).apply {
-                                            setDataAndType(track.uri, "audio/*")
-                                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                                        }
+                                        val intent = MusicPlayerRouter.createPlaybackIntent(
+                                            context, track.uri, requestedPlayer
+                                        )
                                         context.startActivity(intent)
                                     }.onSuccess {
                                         _state.value = AgentState.Done("«${track.title}» با موزیک‌پلیر پیش‌فرض گوشی باز شد.")
