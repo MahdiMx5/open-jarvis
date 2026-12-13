@@ -4,13 +4,24 @@ import android.content.Context
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
 import android.speech.tts.Voice
+import android.util.Log
 import java.util.Locale
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 
+/**
+ * Uses only voices already installed locally in the selected Android TTS engine.
+ * It deliberately does not silently switch languages or use a network voice.
+ */
 class AndroidTTSEngine(private val context: Context) {
+    companion object {
+        private const val TAG = "MX5-TTS"
+        private val SUPPORTED_LANGUAGES = setOf("fa-IR", "en-US", "en-AU", "es-ES", "de-DE")
+    }
+
     @Volatile private var tts: TextToSpeech? = null
     @Volatile private var isReady = false
+    @Volatile private var lastError: String? = null
     private var speechRate = 0.96f
     private var pitch = 1.0f
     @Volatile private var preferredLanguageTag = "fa-IR"
@@ -22,10 +33,8 @@ class AndroidTTSEngine(private val context: Context) {
             if (status == TextToSpeech.SUCCESS) {
                 tts?.setSpeechRate(speechRate)
                 tts?.setPitch(pitch)
-                isReady = true
-                configureLanguage(Locale.forLanguageTag(preferredLanguageTag))
                 tts?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
-                    override fun onStart(utteranceId: String?) {}
+                    override fun onStart(utteranceId: String?) = Unit
                     override fun onDone(utteranceId: String?) {
                         completionCallbacks.remove(utteranceId)?.invoke()
                     }
@@ -36,41 +45,54 @@ class AndroidTTSEngine(private val context: Context) {
                         completionCallbacks.remove(utteranceId)?.invoke()
                     }
                 })
+                isReady = true
+                configureLanguage(Locale.forLanguageTag(preferredLanguageTag))
+            } else {
+                lastError = "موتور تبدیل متن به گفتار گوشی راه‌اندازی نشد."
+                Log.e(TAG, lastError ?: "TTS initialization failed")
             }
         }
     }
 
     fun speak(text: String, onDone: (() -> Unit)? = null) {
-        if (!isReady) return
-        val clean = text
-            .replace(Regex("\\[\\{.*?\\}\\]"), "")
-            .replace(Regex("""[\[\]{}":]"""), " ")
-            .trim()
-        if (clean.isBlank()) return
+        val clean = cleanText(text)
+        if (clean.isBlank()) {
+            onDone?.invoke()
+            return
+        }
+        if (!isReady) {
+            lastError = "موتور گفتار هنوز آماده نیست."
+            onDone?.invoke()
+            return
+        }
+        if (!selectLanguageFor(clean)) {
+            onDone?.invoke()
+            return
+        }
 
-        if (!selectLanguageFor(clean)) return
-        val utteranceId = "jarvis_${UUID.randomUUID()}"
+        val utteranceId = "mx5_${UUID.randomUUID()}"
         if (onDone != null) completionCallbacks[utteranceId] = onDone
         val result = tts?.speak(clean, TextToSpeech.QUEUE_FLUSH, null, utteranceId)
-        if (result == TextToSpeech.ERROR) completionCallbacks.remove(utteranceId)?.invoke()
+        if (result == TextToSpeech.ERROR) {
+            completionCallbacks.remove(utteranceId)?.invoke()
+            lastError = "موتور گفتار نتوانست متن را اجرا کند."
+        }
     }
 
     fun speakQueued(text: String) {
-        if (!isReady) return
-        val clean = text
-            .replace(Regex("\\[\\{.*?\\}\\]"), "")
-            .replace(Regex("""[\[\]{}":]"""), " ")
-            .trim()
-        if (clean.isBlank()) return
-
-        if (!selectLanguageFor(clean)) return
-        val utteranceId = "jarvis_${UUID.randomUUID()}"
+        val clean = cleanText(text)
+        if (clean.isBlank() || !isReady || !selectLanguageFor(clean)) return
+        val utteranceId = "mx5_${UUID.randomUUID()}"
         tts?.speak(clean, TextToSpeech.QUEUE_ADD, null, utteranceId)
     }
 
+    private fun cleanText(text: String): String =
+        text.replace(Regex("\\[\\{.*?\\}\\]"), "")
+            .replace(Regex("""[\\[\\]{}":]"""), " ")
+            .trim()
+
     fun setPreferredLanguage(languageTag: String) {
-        val supported = setOf("fa-IR", "en-US", "en-AU", "es-ES", "de-DE")
-        preferredLanguageTag = languageTag.takeIf { it in supported } ?: "fa-IR"
+        preferredLanguageTag = languageTag.takeIf { it in SUPPORTED_LANGUAGES } ?: "fa-IR"
         if (isReady) configureLanguage(Locale.forLanguageTag(preferredLanguageTag))
     }
 
@@ -83,28 +105,48 @@ class AndroidTTSEngine(private val context: Context) {
         return configureLanguage(targetLocale)
     }
 
+    private fun localVoices(targetLocale: Locale): List<Voice> =
+        tts?.voices
+            ?.filter { voiceMatchesLocale(it, targetLocale) && !it.isNetworkConnectionRequired }
+            .orEmpty()
+
     private fun configureLanguage(targetLocale: Locale): Boolean {
         val engine = tts ?: return false
-        val result = engine.setLanguage(targetLocale)
-        if (result < TextToSpeech.LANG_AVAILABLE) return false
-        applyPreferredVoice(targetLocale)
-        return true
+        val available = localVoices(targetLocale)
+        if (available.isEmpty()) {
+            lastError = "برای زبان ${targetLocale.toLanguageTag()} صدای آفلاین نصب‌شده‌ای در موتور گفتار گوشی وجود ندارد."
+            Log.w(TAG, lastError ?: "No local TTS voice")
+            return false
+        }
+
+        val selected = available.firstOrNull { it.name == preferredVoiceName }
+            ?: available.sortedWith(
+                compareByDescending<Voice> { it.quality }
+                    .thenBy { it.latency }
+                    .thenBy { it.name }
+            ).first()
+
+        return try {
+            engine.voice = selected
+            lastError = null
+            true
+        } catch (error: Exception) {
+            lastError = "انتخاب صدای آفلاین ممکن نشد: ${error.message ?: "خطای نامشخص"}"
+            false
+        }
     }
 
     fun isLanguageAvailable(languageTag: String = preferredLanguageTag): Boolean {
-        val engine = tts ?: return false
-        return engine.isLanguageAvailable(Locale.forLanguageTag(languageTag)) >= TextToSpeech.LANG_AVAILABLE
+        if (!isReady) return false
+        return localVoices(Locale.forLanguageTag(languageTag)).isNotEmpty()
     }
 
     fun getAvailableVoices(languageTag: String = preferredLanguageTag): List<String> {
         if (!isReady) return emptyList()
-        val requestedLocale = Locale.forLanguageTag(languageTag)
-        return tts?.voices
-            ?.filter { voiceMatchesLocale(it, requestedLocale) }
-            ?.map { it.name }
-            ?.distinct()
-            ?.sorted()
-            .orEmpty()
+        return localVoices(Locale.forLanguageTag(languageTag))
+            .sortedWith(compareByDescending<Voice> { it.quality }.thenBy { it.latency }.thenBy { it.name })
+            .map { it.name }
+            .distinct()
     }
 
     fun setVoiceName(name: String?) {
@@ -112,17 +154,7 @@ class AndroidTTSEngine(private val context: Context) {
         if (isReady) configureLanguage(Locale.forLanguageTag(preferredLanguageTag))
     }
 
-    private fun applyPreferredVoice(activeLocale: Locale) {
-        val name = preferredVoiceName ?: return
-        val selected = tts?.voices?.firstOrNull {
-            it.name == name && voiceMatchesLocale(it, activeLocale)
-        } ?: return
-        try {
-            tts?.voice = selected
-        } catch (_: IllegalArgumentException) {
-            // Retain the engine-selected default for this language.
-        }
-    }
+    fun getLastError(): String? = lastError
 
     private fun voiceMatchesLocale(voice: Voice, requested: Locale): Boolean =
         voiceMatchesLocale(voice.locale, requested)
@@ -155,6 +187,7 @@ class AndroidTTSEngine(private val context: Context) {
         tts?.stop()
         tts?.shutdown()
         tts = null
+        completionCallbacks.values.forEach { callback -> runCatching { callback() } }
         completionCallbacks.clear()
     }
 }
