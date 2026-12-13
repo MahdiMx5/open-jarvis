@@ -425,17 +425,26 @@ class OverlayService : LifecycleService(), SavedStateRegistryOwner {
 
     private fun beginInterruptibleSpeech(text: String) {
         interruptionDetected = false
-        listeningForInterruption = true
-        interruptionStartedAt = System.currentTimeMillis()
-        voiceManager.speak(text) {
-            if (!interruptionDetected) {
-                listeningForInterruption = false
-                voiceManager.setSpeechDetectedListener(null)
-                voiceManager.stopListening()
-                scheduleWakeListening(450L)
+        listeningForInterruption = false
+        interruptionStartedAt = 0L
+        voiceManager.speakWithStart(
+            text = text,
+            onStart = {
+                if (!interruptionDetected) {
+                    listeningForInterruption = true
+                    interruptionStartedAt = System.currentTimeMillis()
+                    scheduleWakeListening(1100L)
+                }
+            },
+            onDone = {
+                if (!interruptionDetected) {
+                    listeningForInterruption = false
+                    voiceManager.setSpeechDetectedListener(null)
+                    voiceManager.stopListening()
+                    scheduleWakeListening(450L)
+                }
             }
-        }
-        scheduleWakeListening(1100L)
+        )
     }
 
     private fun openMediaSearch(command: String): Boolean {
