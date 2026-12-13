@@ -6,6 +6,13 @@ plugins {
     id 'com.google.gms.google-services'
 }
 
+def mx5KeystorePath = System.getenv('MX5_KEYSTORE_PATH')
+def mx5KeystorePassword = System.getenv('MX5_KEYSTORE_PASSWORD')
+def mx5KeyAlias = System.getenv('MX5_KEY_ALIAS')
+def mx5KeyPassword = System.getenv('MX5_KEY_PASSWORD')
+def hasMx5Signing = [mx5KeystorePath, mx5KeystorePassword, mx5KeyAlias, mx5KeyPassword]
+        .every { it != null && !it.trim().isEmpty() }
+
 android {
     namespace 'com.openjarvis'
     compileSdk 34
@@ -20,6 +27,17 @@ android {
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
     }
 
+    if (hasMx5Signing) {
+        signingConfigs {
+            mx5 {
+                storeFile file(mx5KeystorePath)
+                storePassword mx5KeystorePassword
+                keyAlias mx5KeyAlias
+                keyPassword mx5KeyPassword
+            }
+        }
+    }
+
     buildTypes {
         release {
             minifyEnabled true
@@ -28,6 +46,9 @@ android {
         }
         debug {
             debuggable true
+            if (hasMx5Signing) {
+                signingConfig signingConfigs.mx5
+            }
         }
     }
 
