@@ -424,8 +424,6 @@ fun SettingsScreen(
                             ) {
                                 listOf(
                                     "fa-IR" to "فارسی",
-                                    "en-US" to "English (US)",
-                                    "en-AU" to "English (Australia)",
                                     "es-ES" to "Español (España)",
                                     "de-DE" to "Deutsch"
                                 ).forEach { (tag, label) ->
