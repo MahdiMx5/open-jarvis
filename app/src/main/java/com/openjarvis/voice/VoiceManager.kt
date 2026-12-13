@@ -76,6 +76,8 @@ class VoiceManager(private val context: Context) {
         ttsEngine.setVoiceName(getTtsVoiceName())
     }
 
+    fun isOfflineRecognitionRuntimeAvailable(): Boolean = sttEngine.isRuntimeAvailable()
+
     fun isVoiceEnabled(): Boolean = prefs.getBoolean(KEY_VOICE_ENABLED, false)
 
     fun setVoiceEnabled(enabled: Boolean) {
