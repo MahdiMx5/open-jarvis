@@ -355,7 +355,7 @@ class OverlayService : LifecycleService(), SavedStateRegistryOwner {
         }
 
         val normalized = command.lowercase(Locale.ROOT).replace('‌', ' ').replace(Regex("\\s+"), " ").trim()
-        val showScreenPhrases = listOf("بیا روی صفحه", "بیار روی صفحه", "صفحه رو باز کن", "صفحه را باز کن", "صفحه رو نشون بده", "صفحه را نشون بده")
+        val showScreenPhrases = listOf("بیا روی صفحه", "بیار روی صفحه", "صفحه رو باز کن", "صفحه را باز کن", "صفحه رو نشون بده", "صفحه را نشون بده", "abre la pantalla", "muestra la pantalla", "zeige den bildschirm", "öffne die oberfläche")
         if (normalized in showScreenPhrases) {
             quietMode = false
             getSharedPreferences("jarvis_runtime", MODE_PRIVATE).edit().putBoolean("quiet_mode", false).apply()
@@ -373,7 +373,7 @@ class OverlayService : LifecycleService(), SavedStateRegistryOwner {
             return
         }
 
-        val quietPhrases = listOf("فعلا انجام بده", "فعلاً انجام بده", "فعلا کار رو کنه", "فعلاً کار رو کنه", "فعلا کار رو انجام بده", "فعلاً کار رو انجام بده", "برو انجام بده", "در پس زمینه انجام بده", "در پس‌زمینه انجام بده", "بی صدا انجام بده", "بی‌صدا انجام بده", "بدون نمایش انجام بده")
+        val quietPhrases = listOf("فعلا انجام بده", "فعلاً انجام بده", "فعلا کار رو کنه", "فعلاً کار رو کنه", "فعلا کار رو انجام بده", "فعلاً کار رو انجام بده", "برو انجام بده", "در پس زمینه انجام بده", "در پس‌زمینه انجام بده", "بی صدا انجام بده", "بی‌صدا انجام بده", "بدون نمایش انجام بده", "hazlo en segundo plano", "trabaja en segundo plano", "mach es im hintergrund", "führe es im hintergrund aus")
         val quietPhrase = quietPhrases.firstOrNull { normalized.startsWith(it) }
         if (quietPhrase != null) {
             quietMode = true
@@ -449,20 +449,20 @@ class OverlayService : LifecycleService(), SavedStateRegistryOwner {
 
     private fun openMediaSearch(command: String): Boolean {
         val normalized = command.lowercase(Locale.ROOT)
-        val isDownload = listOf("دانلود", "download").any { normalized.contains(it) }
-        val isPlay = listOf("پخش", "بذار", "بزار", "بگذار", "play").any { normalized.contains(it) }
+        val isDownload = listOf("دانلود", "download", "descargar", "herunterladen").any { normalized.contains(it) }
+        val isPlay = listOf("پخش", "بذار", "بزار", "بگذار", "play", "reproducir", "reproduce", "abspielen", "spiel", "spiele").any { normalized.contains(it) }
         if (!isDownload && !isPlay) return false
 
         val requestedPlayer = MusicPlayerRouter.requestedPlayerName(command)
         val commandWithoutPlayer = MusicPlayerRouter.stripPlayerClause(command)
         val query = commandWithoutPlayer
-            .replace(Regex("(?i)\\b(download|play)\\b"), " ")
+            .replace(Regex("(?i)\\b(download|play|descargar|herunterladen|reproducir|reproduce|abspielen|spiel|spiele)\\b"), " ")
             .replace(Regex("دانلود(ش)?( کن)?"), " ")
             .replace(Regex("(پخش کن|پخشش کن|بذار|بزار|بگذار|گوش بده|برام پخش کن)"), " ")
-            .replace(Regex("^(پخش|play)\\s+"), " ")
-            .replace(Regex("^(لطفاً\\s*)?(این\\s+)?(آهنگ|موزیک|song|music)\\s+"), "")
-            .replace(Regex("^(لطفاً\\s*|لطفا\\s*|برام\\s*|برای من\\s*)"), "")
-            .replace(Regex("\\s+(رو|را|لطفاً|لطفا)$"), "")
+            .replace(Regex("^(پخش|play|reproducir|reproduce|abspielen|spiel|spiele)\\s+"), " ")
+            .replace(Regex("^(لطفاً\\s*)?(این\\s+)?(آهنگ|موزیک|song|music|la canción|el tema|das lied|musik)\\s+"), "")
+            .replace(Regex("^(لطفاً\\s*|لطفا\\s*|برام\\s*|برای من\\s*|por favor\\s*|bitte\\s*)"), "")
+            .replace(Regex("\\s+(رو|را|لطفاً|لطفا|por favor|bitte)$"), "")
             .replace(Regex("\\s+"), " ")
             .trim()
             .ifBlank { command.trim() }
