@@ -41,6 +41,7 @@ class VoiceManager(private val context: Context) {
 
     private val sttEngine = OfflineVoskSTTEngine(context)
     private val ttsEngine = AndroidTTSEngine(context)
+    private val persianTtsEngine = PersianOfflineTtsEngine(context)
     private val scope = CoroutineScope(Dispatchers.Main + SupervisorJob())
 
     private val _state = MutableStateFlow<VoiceState>(VoiceState.Idle)
@@ -57,6 +58,8 @@ class VoiceManager(private val context: Context) {
     init {
         // Apply saved settings
         ttsEngine.setSpeechRate(getSpeechRate())
+        persianTtsEngine.setSpeechRate(getSpeechRate())
+        persianTtsEngine.setVoiceName(getTtsVoiceName())
         sttEngine.setRecognitionLanguage(getRecognitionLanguage())
         ttsEngine.setPreferredLanguage(getTtsLanguage())
         ttsEngine.setVoiceName(getTtsVoiceName())
@@ -71,6 +74,8 @@ class VoiceManager(private val context: Context) {
      */
     fun reloadSettings() {
         ttsEngine.setSpeechRate(getSpeechRate())
+        persianTtsEngine.setSpeechRate(getSpeechRate())
+        persianTtsEngine.setVoiceName(getTtsVoiceName())
         sttEngine.setRecognitionLanguage(getRecognitionLanguage())
         ttsEngine.setPreferredLanguage(getTtsLanguage())
         ttsEngine.setVoiceName(getTtsVoiceName())
@@ -131,13 +136,22 @@ class VoiceManager(private val context: Context) {
             if (name.isNullOrBlank()) remove(KEY_TTS_VOICE) else putString(KEY_TTS_VOICE, name)
         }.apply()
         ttsEngine.setVoiceName(name)
+        persianTtsEngine.setVoiceName(name)
     }
 
     fun getAvailableTtsVoices(languageTag: String = getTtsLanguage()): List<String> =
-        ttsEngine.getAvailableVoices(languageTag)
+        if (languageTag == "fa-IR" && persianTtsEngine.isAvailable()) {
+            persianTtsEngine.getAvailableVoices()
+        } else {
+            ttsEngine.getAvailableVoices(languageTag)
+        }
 
     fun isTtsLanguageAvailable(languageTag: String = getTtsLanguage()): Boolean =
-        ttsEngine.isLanguageAvailable(languageTag)
+        if (languageTag == "fa-IR" && persianTtsEngine.isAvailable()) {
+            true
+        } else {
+            ttsEngine.isLanguageAvailable(languageTag)
+        }
 
     fun checkRecognitionLanguage(languageTag: String, callback: (Result<OfflineVoskSTTEngine.LanguageSupport>) -> Unit) {
         scope.launch(Dispatchers.IO) {
@@ -155,6 +169,7 @@ class VoiceManager(private val context: Context) {
     fun setSpeechRate(rate: Float) {
         prefs.edit().putFloat(KEY_SPEECH_RATE, rate.coerceIn(0.5f, 2.0f)).apply()
         ttsEngine.setSpeechRate(rate)
+        persianTtsEngine.setSpeechRate(rate)
     }
 
     // Push-to-talk mode
@@ -195,8 +210,7 @@ class VoiceManager(private val context: Context) {
         }
 
         scope.launch {
-            // Android SpeechRecognizer performs its own end-of-speech detection.
-            // This is not a continuous microphone VAD implementation.
+            // Vosk performs offline endpoint detection on the selected language model.
             _state.value = if (sttEngine.isModelInstalled(getRecognitionLanguage())) VoiceState.Recording else VoiceState.Transcribing
 
             sttEngine.startListening(
@@ -215,7 +229,35 @@ class VoiceManager(private val context: Context) {
     }
 
     fun speak(text: String, onDone: (() -> Unit)? = null) {
-        if (isSpeakResultsEnabled()) ttsEngine.speak(text, onDone) else onDone?.invoke()
+        speakWithStart(text, {}, onDone)
+    }
+
+    fun speakWithStart(text: String, onStart: () -> Unit, onDone: (() -> Unit)? = null) {
+        if (!isSpeakResultsEnabled()) {
+            onDone?.invoke()
+            return
+        }
+        dispatchSpeech(text, onStart, onDone)
+    }
+
+    private fun dispatchSpeech(text: String, onStart: () -> Unit, onDone: (() -> Unit)?) {
+        val containsPersian = text.any { it.code in 0x0600..0x06FF }
+        if (containsPersian && persianTtsEngine.isAvailable()) {
+            persianTtsEngine.speak(text, onStart) { onDone?.invoke() }
+        } else {
+            onStart()
+            ttsEngine.speak(text, onDone)
+        }
+    }
+
+    fun speakQueued(text: String) {
+        if (!isSpeakResultsEnabled()) return
+        val containsPersian = text.any { it.code in 0x0600..0x06FF }
+        if (containsPersian && persianTtsEngine.isAvailable()) {
+            persianTtsEngine.speak(text)
+        } else {
+            ttsEngine.speakQueued(text)
+        }
     }
 
     fun setSpeechDetectedListener(listener: (() -> Unit)?) {
@@ -223,12 +265,15 @@ class VoiceManager(private val context: Context) {
     }
 
     fun testSpeak(text: String) {
-        ttsEngine.speak(text)
+        dispatchSpeech(text, {}, null)
     }
 
     fun stopSpeaking() {
         ttsEngine.stop()
+        persianTtsEngine.stop()
     }
+
+    fun isSpeaking(): Boolean = ttsEngine.isSpeaking() || persianTtsEngine.isSpeaking()
 
     fun resetState() {
         if (_state.value is VoiceState.Result || _state.value is VoiceState.Error) {
@@ -239,6 +284,7 @@ class VoiceManager(private val context: Context) {
     fun release() {
         sttEngine.release()
         ttsEngine.release()
+        persianTtsEngine.release()
         scope.cancel()
     }
 }
