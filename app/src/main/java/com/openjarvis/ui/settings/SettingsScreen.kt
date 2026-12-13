@@ -357,6 +357,13 @@ fun SettingsScreen(
                         color = if (voiceManager.isTtsLanguageAvailable(ttsLanguage)) VoidColor.Green else VoidColor.Amber,
                         fontSize = 11.sp
                     )
+                    if (ttsLanguage == "fa-IR" && voiceManager.isTtsLanguageAvailable("fa-IR")) {
+                        Text(
+                            "صدای فارسی آفلاین TinyAva است؛ بدون اینترنت اجرا می‌شود. سازندهٔ مدل: mallahyari (CC BY 4.0).",
+                            color = VoidColor.TextDisabled,
+                            fontSize = 10.sp
+                        )
+                    }
                     OutlinedButton(
                         onClick = {
                             runCatching {
@@ -554,7 +561,7 @@ fun SettingsScreen(
                                     Text("انتخاب از صداهای موجود در موتور گفتار گوشی", color = VoidColor.TextDisabled, fontSize = 11.sp)
                                 }
                                 Text(
-                                    selectedTtsVoice ?: "پیش‌فرض دستگاه",
+                                    selectedTtsVoice ?: if (ttsLanguage == "fa-IR" && voiceManager.isTtsLanguageAvailable("fa-IR")) "Parisa (پیش‌فرض آفلاین)" else "پیش‌فرض دستگاه",
                                     color = VoidColor.Cyan,
                                     fontSize = 11.sp,
                                     maxLines = 1
