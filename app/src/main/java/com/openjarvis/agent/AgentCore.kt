@@ -176,7 +176,7 @@ RULES:
                                         )
                                         context.startActivity(intent)
                                     }.onSuccess {
-                                        _state.value = AgentState.Done("«${track.title}» با موزیک‌پلیر پیش‌فرض گوشی باز شد.")
+                                        _state.value = AgentState.Done(if (requestedPlayer.isNullOrBlank()) "«${track.title}» با موزیک‌پلیر انتخاب‌شده باز شد." else "«${track.title}» با برنامهٔ $requestedPlayer باز شد.")
                                     }.onFailure {
                                         _state.value = AgentState.Error("آهنگ پیدا شد، اما باز کردن موزیک‌پلیر ممکن نشد.")
                                     }
