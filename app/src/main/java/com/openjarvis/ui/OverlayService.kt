@@ -354,8 +354,8 @@ class OverlayService : LifecycleService(), SavedStateRegistryOwner {
         }
 
         val normalized = command.lowercase(Locale.ROOT).replace('‌', ' ').replace(Regex("\\s+"), " ").trim()
-        val showScreenPhrases = listOf("بیا روی صفحه", "بیار روی صفحه", "صفحه رو باز کن", "صفحه را باز کن", "نمایش بده")
-        if (showScreenPhrases.any { normalized.contains(it) }) {
+        val showScreenPhrases = listOf("بیا روی صفحه", "بیار روی صفحه", "صفحه رو باز کن", "صفحه را باز کن", "صفحه رو نشون بده", "صفحه را نشون بده")
+        if (normalized in showScreenPhrases) {
             quietMode = false
             getSharedPreferences("jarvis_runtime", MODE_PRIVATE).edit().putBoolean("quiet_mode", false).apply()
             attachFloatingOverlay()
@@ -442,7 +442,7 @@ class OverlayService : LifecycleService(), SavedStateRegistryOwner {
             .replace(Regex("دانلود(ش)?( کن)?"), " ")
             .replace(Regex("(پخش کن|پخشش کن|بذار|بزار|بگذار|گوش بده|برام پخش کن)"), " ")
             .replace(Regex("^(پخش|play)\\s+"), " ")
-            .replace(Regex("^(لطفاً\\s*)?(این\\s+)?(آهنگ|موزیک)\\s+"), "")
+            .replace(Regex("^(لطفاً\\s*)?(این\\s+)?(آهنگ|موزیک|song|music)\\s+"), "")
             .replace(Regex("^(لطفاً\\s*|لطفا\\s*|برام\\s*|برای من\\s*)"), "")
             .replace(Regex("\\s+(رو|را|لطفاً|لطفا)$"), "")
             .replace(Regex("\\s+"), " ")
