@@ -4,6 +4,7 @@ import android.Manifest
 import android.content.Context
 import android.content.pm.PackageManager
 import androidx.core.content.ContextCompat
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -305,6 +306,7 @@ class OfflineVoskSTTEngine(private val context: Context) : STTEngine {
             } catch (error: Exception) {
                 listening = false
                 shutdownSpeechService()
+                if (error is CancellationException) return@launch
                 currentErrorCallback?.invoke(error.message ?: "راه‌اندازی تشخیص گفتار آفلاین ناموفق بود.")
                 clearCallbacks()
             }
@@ -332,22 +334,21 @@ class OfflineVoskSTTEngine(private val context: Context) : STTEngine {
     }
 
     private fun shutdownSpeechService() {
-        val service = speechService ?: return
-        speechService = null
-        runCatching { service.stop() }
-        runCatching { service.shutdown() }
-        runCatching { activeRecognizer?.close() }
-        activeRecognizer = null
-    }
-
-    override fun stop(): String? {
-        listening = false
         val service = speechService
         speechService = null
         if (service != null) {
             runCatching { service.stop() }
             runCatching { service.shutdown() }
         }
+        runCatching { activeRecognizer?.close() }
+        activeRecognizer = null
+    }
+
+    override fun stop(): String? {
+        listening = false
+        startJob?.cancel()
+        startJob = null
+        shutdownSpeechService()
         return lastResult.also { lastResult = null }
     }
 
