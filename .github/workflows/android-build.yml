@@ -39,6 +39,33 @@ jobs:
         run: |
           sdkmanager "platforms;android-34" "build-tools;34.0.0"
 
+      # Configure stable debug signing when the four MX5 Actions secrets exist.
+      # Without them, CI uses Android's temporary debug key for development builds.
+      - name: Configure MX5 signing key
+        if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+        env:
+          MX5_KEYSTORE_BASE64: ${{ secrets.MX5_KEYSTORE_BASE64 }}
+          MX5_KEYSTORE_PASSWORD: ${{ secrets.MX5_KEYSTORE_PASSWORD }}
+          MX5_KEY_ALIAS: ${{ secrets.MX5_KEY_ALIAS }}
+          MX5_KEY_PASSWORD: ${{ secrets.MX5_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          if [ -z "${MX5_KEYSTORE_BASE64:-}" ] || [ -z "${MX5_KEYSTORE_PASSWORD:-}" ] || [ -z "${MX5_KEY_ALIAS:-}" ] || [ -z "${MX5_KEY_PASSWORD:-}" ]; then
+            echo "MX5 signing secrets are not configured; using temporary debug signing for this development build."
+            exit 0
+          fi
+          KEYSTORE_PATH="$RUNNER_TEMP/mx5-upload.jks"
+          printf '%s' "$MX5_KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE_PATH"
+          test -s "$KEYSTORE_PATH"
+          keytool -list -keystore "$KEYSTORE_PATH" -storepass "$MX5_KEYSTORE_PASSWORD" -alias "$MX5_KEY_ALIAS" >/dev/null
+          {
+            echo "MX5_KEYSTORE_PATH=$KEYSTORE_PATH"
+            echo "MX5_KEYSTORE_PASSWORD=$MX5_KEYSTORE_PASSWORD"
+            echo "MX5_KEY_ALIAS=$MX5_KEY_ALIAS"
+            echo "MX5_KEY_PASSWORD=$MX5_KEY_PASSWORD"
+          } >> "$GITHUB_ENV"
+          echo "MX5 signing keystore validated and configured."
+
       # Use Google's official full-color G mark for the localized sign-in button.
       - name: Download official Google sign-in mark
         run: |
