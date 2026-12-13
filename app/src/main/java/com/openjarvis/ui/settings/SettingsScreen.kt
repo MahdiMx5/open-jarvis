@@ -41,7 +41,6 @@ import androidx.lifecycle.LifecycleEventObserver
 import android.content.Intent
 import android.provider.Settings
 import android.net.Uri
-import android.speech.SpeechRecognizer
 import android.speech.tts.TextToSpeech
 import com.openjarvis.BuildConfig
 import androidx.compose.ui.unit.LayoutDirection
@@ -73,7 +72,7 @@ fun SettingsScreen(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
-    val speechRecognitionAvailable = remember { SpeechRecognizer.isRecognitionAvailable(context) }
+    val speechRecognitionAvailable = remember { voiceManager.isOfflineRecognitionRuntimeAvailable() }
     var selectedProvider by remember { mutableStateOf(initialProviderName) }
     var baseUrl by remember { mutableStateOf(initialBaseUrl) }
     var apiKey by remember { mutableStateOf(initialApiKey) }
@@ -352,9 +351,9 @@ fun SettingsScreen(
 
                     Text(
                         text = if (voiceManager.isTtsLanguageAvailable(ttsLanguage))
-                            "زبان انتخاب‌شده در موتور گفتار گوشی موجود است."
+                            "صدای آفلاین این زبان در موتور گفتار گوشی موجود است."
                         else
-                            "صدای این زبان روی موتور گفتار گوشی نصب یا پشتیبانی نمی‌شود؛ برنامه صدای زبان دیگری را جایگزین نمی‌کند.",
+                            "صدای آفلاین این زبان در موتور فعلی موجود نیست؛ MX5 زبان دیگری را جایگزین نمی‌کند.",
                         color = if (voiceManager.isTtsLanguageAvailable(ttsLanguage)) VoidColor.Green else VoidColor.Amber,
                         fontSize = 11.sp
                     )
@@ -616,7 +615,7 @@ fun SettingsScreen(
                             Spacer(modifier = Modifier.width(12.dp))
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = "تشخیص گفتار",
+                                    text = "تشخیص گفتار آفلاین",
                                     style = TextStyle(
                                         fontFamily = FontFamily.Default,
                                         fontWeight = FontWeight(500),
@@ -625,7 +624,7 @@ fun SettingsScreen(
                                     )
                                 )
                                 Text(
-                                    text = "موتور گفتار نصب‌شده روی دستگاه",
+                                    text = "موتور Vosk؛ مدل زبان هنگام اولین استفاده دریافت می‌شود",
                                     style = TextStyle(
                                         fontFamily = FontFamily.Default,
                                         fontWeight = FontWeight(400),
