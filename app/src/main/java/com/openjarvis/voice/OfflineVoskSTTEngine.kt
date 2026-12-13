@@ -75,8 +75,8 @@ class OfflineVoskSTTEngine(private val context: Context) : STTEngine {
     private val modelRoot = File(context.noBackupFilesDir, "mx5-speech-models")
     private val http = OkHttpClient.Builder()
         .connectTimeout(30, TimeUnit.SECONDS)
-        .readTimeout(5, TimeUnit.MINUTES)
-        .callTimeout(6, TimeUnit.MINUTES)
+        .readTimeout(10, TimeUnit.MINUTES)
+        .callTimeout(15, TimeUnit.MINUTES)
         .build()
 
     @Volatile private var languageTag = "fa-IR"
