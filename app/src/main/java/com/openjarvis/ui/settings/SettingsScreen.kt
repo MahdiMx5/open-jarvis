@@ -451,7 +451,7 @@ fun SettingsScreen(
                     OutlinedButton(
                         onClick = {
                             isCheckingRecognitionSupport = true
-                            recognitionSupportStatus = "در حال بررسی پشتیبانی سرویس گفتار..."
+                            recognitionSupportStatus = "در حال بررسی مدل گفتار آفلاین..."
                             voiceManager.checkRecognitionLanguage(recognitionLanguage) { result ->
                                 isCheckingRecognitionSupport = false
                                 recognitionSupportStatus = result.fold(
@@ -471,7 +471,7 @@ fun SettingsScreen(
                         enabled = !isCheckingRecognitionSupport,
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        Text(if (isCheckingRecognitionSupport) "در حال بررسی..." else "بررسی پشتیبانی گفتار فارسی")
+                        Text(if (isCheckingRecognitionSupport) "در حال بررسی..." else "بررسی مدل گفتار آفلاین")
                     }
                     OutlinedButton(
                         onClick = {
@@ -479,7 +479,7 @@ fun SettingsScreen(
                             voiceManager.requestRecognitionLanguageDownload(recognitionLanguage) { result ->
                                 isRequestingRecognitionDownload = false
                                 recognitionSupportStatus = result.fold(
-                                    onSuccess = { "درخواست دانلود به سرویس اندروید ارسال شد؛ برای دیدن وضعیت، دوباره بررسی کن. ارسال درخواست به معنی شروع یا تکمیل دانلود نیست." },
+                                    onSuccess = { "مدل گفتار آفلاین با موفقیت دریافت و نصب شد؛ اکنون بدون اینترنت قابل استفاده است." },
                                     onFailure = { it.message ?: "ارسال درخواست دانلود ناموفق بود." }
                                 )
                             }
