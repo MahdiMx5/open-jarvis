@@ -37,6 +37,7 @@ import com.openjarvis.R
 import com.openjarvis.agent.AgentCore
 import com.openjarvis.graphify.GraphifyRepository
 import com.openjarvis.local.MusicDownloadManager
+import com.openjarvis.local.MusicPlayerRouter
 import com.openjarvis.graphify.nodes.TaskNode
 import com.openjarvis.ui.chat.ChatStorage
 import com.openjarvis.ui.overlay.FloatingOverlayWidget
@@ -366,6 +367,12 @@ class OverlayService : LifecycleService(), SavedStateRegistryOwner {
             return
         }
 
+        if (normalized in listOf("موزیک پلیر رو عوض کن", "موزیک‌پلیر رو عوض کن", "پخش کننده موسیقی رو عوض کن", "پلیر موسیقی رو عوض کن")) {
+            MusicPlayerRouter.clearPreferredPlayer(this)
+            voiceManager.speak("انتخاب ذخیره‌شده پاک شد. برای انتخاب برنامهٔ جدید بگو: با نام برنامه پخش کن.")
+            return
+        }
+
         val quietPhrases = listOf("فعلا انجام بده", "فعلاً انجام بده", "فعلا کار رو کنه", "فعلاً کار رو کنه", "فعلا کار رو انجام بده", "فعلاً کار رو انجام بده", "برو انجام بده", "در پس زمینه انجام بده", "در پس‌زمینه انجام بده", "بی صدا انجام بده", "بی‌صدا انجام بده", "بدون نمایش انجام بده")
         val quietPhrase = quietPhrases.firstOrNull { normalized.startsWith(it) }
         if (quietPhrase != null) {
@@ -437,7 +444,9 @@ class OverlayService : LifecycleService(), SavedStateRegistryOwner {
         val isPlay = listOf("پخش", "بذار", "بزار", "بگذار", "play").any { normalized.contains(it) }
         if (!isDownload && !isPlay) return false
 
-        val query = command
+        val requestedPlayer = MusicPlayerRouter.requestedPlayerName(command)
+        val commandWithoutPlayer = MusicPlayerRouter.stripPlayerClause(command)
+        val query = commandWithoutPlayer
             .replace(Regex("(?i)\\b(download|play)\\b"), " ")
             .replace(Regex("دانلود(ش)?( کن)?"), " ")
             .replace(Regex("(پخش کن|پخشش کن|بذار|بزار|بگذار|گوش بده|برام پخش کن)"), " ")
@@ -482,10 +491,9 @@ class OverlayService : LifecycleService(), SavedStateRegistryOwner {
                         "این آهنگ با تطبیق مطمئن در موزیک‌های خود گوشی پیدا نشد؛ چیزی از گوگل یا اینترنت پخش نکردم."
                     } else {
                         runCatching {
-                            val intent = Intent(Intent.ACTION_VIEW).apply {
-                                setDataAndType(track.uri, "audio/*")
-                                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                            }
+                            val intent = MusicPlayerRouter.createPlaybackIntent(
+                                this@OverlayService, track.uri, requestedPlayer
+                            )
                             startActivity(intent)
                         }.fold(
                             onSuccess = { "در حال باز کردن «${track.title}» با موزیک‌پلیر پیش‌فرض گوشی هستم." },
