@@ -42,7 +42,7 @@ class PersianOfflineTtsEngine(context: Context) {
             "models/tiny-ava-v2.onnx",
             "models/en/lexicon_en.tsv"
         ).all { path ->
-            appContext.assets.open(path).use { it.read() >= -1 }
+            appContext.assets.open(path).use { it.read() >= 0 }
         }
     }.getOrDefault(false)
 
@@ -73,6 +73,13 @@ class PersianOfflineTtsEngine(context: Context) {
         onDone: () -> Unit = {}
     ) {
         val requestId = requestCounter.incrementAndGet()
+        val previous = player
+        player = null
+        runCatching { previous?.stop() }
+        runCatching { previous?.release() }
+        currentFile?.delete()
+        currentFile = null
+        playing = false
         preparing = true
         playing = false
         lastError = null
@@ -167,6 +174,10 @@ class PersianOfflineTtsEngine(context: Context) {
                         preparing = false
                         playing = false
                         lastError = error.message ?: "تولید صدای آفلاین فارسی ناموفق بود."
+                        runCatching { player?.release() }
+                        player = null
+                        currentFile?.delete()
+                        currentFile = null
                         outputFile?.delete()
                         onDone()
                     }
