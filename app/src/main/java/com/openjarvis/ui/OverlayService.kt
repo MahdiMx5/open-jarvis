@@ -366,7 +366,7 @@ class OverlayService : LifecycleService(), SavedStateRegistryOwner {
             return
         }
 
-        val quietPhrases = listOf("فعلا انجام بده", "فعلاً انجام بده", "فعلا کار رو انجام بده", "فعلاً کار رو انجام بده", "برو انجام بده", "در پس زمینه انجام بده", "در پس‌زمینه انجام بده", "بی صدا انجام بده", "بی‌صدا انجام بده", "بدون نمایش انجام بده")
+        val quietPhrases = listOf("فعلا انجام بده", "فعلاً انجام بده", "فعلا کار رو کنه", "فعلاً کار رو کنه", "فعلا کار رو انجام بده", "فعلاً کار رو انجام بده", "برو انجام بده", "در پس زمینه انجام بده", "در پس‌زمینه انجام بده", "بی صدا انجام بده", "بی‌صدا انجام بده", "بدون نمایش انجام بده")
         val quietPhrase = quietPhrases.firstOrNull { normalized.startsWith(it) }
         if (quietPhrase != null) {
             quietMode = true
