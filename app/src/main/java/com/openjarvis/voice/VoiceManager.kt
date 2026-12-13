@@ -38,7 +38,7 @@ class VoiceManager(private val context: Context) {
         EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM
     )
 
-    private val sttEngine = AndroidSTTEngine(context)
+    private val sttEngine = OfflineVoskSTTEngine(context)
     private val ttsEngine = AndroidTTSEngine(context)
     private val scope = CoroutineScope(Dispatchers.Main + SupervisorJob())
 
@@ -136,12 +136,17 @@ class VoiceManager(private val context: Context) {
     fun isTtsLanguageAvailable(languageTag: String = getTtsLanguage()): Boolean =
         ttsEngine.isLanguageAvailable(languageTag)
 
-    fun checkRecognitionLanguage(languageTag: String, callback: (Result<AndroidSTTEngine.LanguageSupport>) -> Unit) {
-        sttEngine.checkLanguageSupport(languageTag, callback)
+    fun checkRecognitionLanguage(languageTag: String, callback: (Result<OfflineVoskSTTEngine.LanguageSupport>) -> Unit) {
+        scope.launch(Dispatchers.IO) {
+            val result = sttEngine.checkLanguageSupport(languageTag)
+            withContext(Dispatchers.Main) { callback(result) }
+        }
     }
 
     fun requestRecognitionLanguageDownload(languageTag: String, callback: (Result<Unit>) -> Unit) {
-        sttEngine.requestLanguageModelDownload(languageTag, callback)
+        scope.launch {
+            callback(sttEngine.downloadLanguageModel(languageTag))
+        }
     }
 
     fun setSpeechRate(rate: Float) {
