@@ -158,7 +158,7 @@ class VoiceManager(private val context: Context) {
     // Push-to-talk mode
     fun startListening() {
         scope.launch {
-            _state.value = VoiceState.Recording
+            _state.value = if (sttEngine.isModelInstalled(getRecognitionLanguage())) VoiceState.Recording else VoiceState.Transcribing
 
             sttEngine.startListening(
                 onResult = { text ->
