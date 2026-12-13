@@ -491,7 +491,7 @@ fun SettingsScreen(
                         enabled = !isRequestingRecognitionDownload,
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        Text(if (isRequestingRecognitionDownload) "در حال ارسال درخواست..." else "درخواست دریافت مدل گفتار")
+                        Text(if (isRequestingRecognitionDownload) "در حال دریافت مدل..." else "درخواست دریافت مدل گفتار")
                     }
 
                     Surface(
