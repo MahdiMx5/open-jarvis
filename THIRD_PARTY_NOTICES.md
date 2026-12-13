@@ -5,7 +5,7 @@
 - Android/Kotlin engine source: TinyAva, by mallahyari, licensed under Apache License 2.0.
 - Model: tiny-ava-v2 ONNX, by mallahyari, licensed under Creative Commons Attribution 4.0 International (CC BY 4.0).
 - Persian G2P models: persian-g2p-tiny ONNX, licensed under MIT.
-- Source repository: https://github.com/mallah yari/tiny-ava
+- Source repository: https://github.com/mallah-yari/tiny-ava
 - Pinned source revision: 188fd27c7df8a3672f06ccc172885916256b87e6
 - Model card: https://huggingface.co/mehdi-hf/tiny-ava
 
