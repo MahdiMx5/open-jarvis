@@ -195,7 +195,7 @@ class VoiceManager(private val context: Context) {
         scope.launch {
             // Android SpeechRecognizer performs its own end-of-speech detection.
             // This is not a continuous microphone VAD implementation.
-            _state.value = VoiceState.Recording
+            _state.value = if (sttEngine.isModelInstalled(getRecognitionLanguage())) VoiceState.Recording else VoiceState.Transcribing
 
             sttEngine.startListening(
                 onResult = { text ->
