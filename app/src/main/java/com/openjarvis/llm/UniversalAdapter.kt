@@ -139,7 +139,6 @@ class UniversalAdapter(private val context: Context) {
             "Mistral API",
             "Cloudflare Workers AI",
             "Ollama (Local)",
-            "Local (LlamaCpp)",
             "Custom"
         )
         
