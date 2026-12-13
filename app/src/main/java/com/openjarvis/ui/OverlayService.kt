@@ -427,21 +427,34 @@ class OverlayService : LifecycleService(), SavedStateRegistryOwner {
             return true
         }
 
-        val url = "https://www.youtube.com/results?search_query=${Uri.encode("$query official audio")}"
-        return try {
-            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-            val response = "نتایج پخش رو باز کردم. آهنگ موردنظرت رو از نتیجه‌های رسمی انتخاب کن."
+        processingCommand = true
+        serviceScope.launch {
+            val result = MusicDownloadManager.findLocalTrack(this@OverlayService, query)
+            val response = result.fold(
+                onSuccess = { track ->
+                    if (track == null) {
+                        "این آهنگ با تطبیق مطمئن در موزیک‌های خود گوشی پیدا نشد؛ چیزی از گوگل یا اینترنت پخش نکردم."
+                    } else {
+                        runCatching {
+                            val intent = Intent(Intent.ACTION_VIEW).apply {
+                                setDataAndType(track.uri, "audio/*")
+                                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                            }
+                            startActivity(intent)
+                        }.fold(
+                            onSuccess = { "در حال باز کردن «${track.title}» با موزیک‌پلیر پیش‌فرض گوشی هستم." },
+                            onFailure = { "آهنگ پیدا شد، اما باز کردن موزیک‌پلیر ممکن نشد." }
+                        )
+                    }
+                },
+                onFailure = { error -> error.message ?: "جست‌وجوی موزیک‌های گوشی ناموفق بود." }
+            )
+            processingCommand = false
             recordChatMessage("assistant", response)
-            voiceManager.speak(response)
-            listeningForInterruption = false
-            interruptionDetected = false
-            voiceManager.setSpeechDetectedListener(null)
-            true
-        } catch (error: Exception) {
-            Log.e(TAG, "Unable to open media search", error)
-            voiceManager.speak("نتونستم صفحهٔ جست‌وجو رو باز کنم.")
-            false
+            postReplyNotification(response)
+            beginInterruptibleSpeech(response)
         }
+        return true
     }
 
     private fun createMessageNotificationChannel() {
