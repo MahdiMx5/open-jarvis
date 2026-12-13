@@ -26,7 +26,9 @@ class AppBuilderMode(private val context: Context) {
         data class Planning(val summary: String) : BuildState()
         data class Generating(val file: String, val progress: Int) : BuildState()
         data class Building(val percent: Int) : BuildState()
+        data class Packaging(val percent: Int) : BuildState()
         object Installing : BuildState()
+        data class SourceArchiveReady(val appName: String, val archivePath: String) : BuildState()
         data class Complete(val appName: String, val apkPath: String?) : BuildState()
         data class Error(val message: String, val partialPath: String?) : BuildState()
     }
@@ -57,6 +59,7 @@ class AppBuilderMode(private val context: Context) {
     suspend fun generateProject(spec: AppSpec) = withContext(Dispatchers.IO) {
         val safeSpec = spec.copy(
             packageSafeName = sanitizeProjectName(spec.packageSafeName),
+            packageName = "com.jarvisbuilt.${sanitizeProjectName(spec.packageSafeName)}",
             screens = spec.screens.map { it.copy(name = sanitizeScreenName(it.name)) }
         )
         val canonicalOutput = outputDir.canonicalFile
@@ -85,9 +88,10 @@ class AppBuilderMode(private val context: Context) {
             file.writeText(content)
         }
 
-        _state.value = BuildState.Building(50)
+        _state.value = BuildState.Packaging(0)
         val archive = zipProject(projectDir)
-        _state.value = BuildState.Complete(safeSpec.appName, archive.absolutePath)
+        // This class only generates and packages source files; it does not compile an APK.
+        _state.value = BuildState.SourceArchiveReady(safeSpec.appName, archive.absolutePath)
     }
     
     private fun buildFileList(spec: AppSpec): List<FileSpec> {
@@ -102,7 +106,6 @@ class AppBuilderMode(private val context: Context) {
             FileSpec("app/src/main/res/values/colors.xml", FileType.XML),
             FileSpec("settings.gradle", FileType.GRADLE),
             FileSpec("gradle.properties", FileType.PROPERTIES),
-            FileSpec("local.properties", FileType.PROPERTIES),
             FileSpec("app/proguard-rules.pro", FileType.PROGUARD),
             FileSpec("README.md", FileType.MARKDOWN)
         ) + spec.screens.map { screen ->
@@ -139,20 +142,11 @@ class AppBuilderMode(private val context: Context) {
         }
         
         val result = llm.complete(prompt, "Generate ${fileSpec.path}")
-        return result.getOrNull() ?: generateStubFile(fileSpec, spec)
-    }
-    
-    private fun generateStubFile(fileSpec: FileSpec, spec: AppSpec): String {
-        return when (fileSpec.type) {
-            FileType.GRADLE -> """plugins { id 'com.android.application' }"""
-            FileType.GRADLE_APP -> """apply plugin: 'com.android.application'"""
-            FileType.MANIFEST -> """<manifest package="com.jarvisbuilt.${spec.packageSafeName}"/>"""
-            FileType.KOTLIN -> "package com.jarvisbuilt.${spec.packageSafeName}\n\nclass Generated"
-            FileType.XML -> """<?xml version="1.0"?><resources/>"""
-            FileType.PROPERTIES -> "android.useAndroidX=true"
-            FileType.PROGUARD -> "-keep class * { *; }"
-            FileType.MARKDOWN -> "# ${spec.appName}\n\nBuilt by Jarvis"
+        val generated = result.getOrNull()?.trim().orEmpty()
+        if (generated.isBlank()) {
+            throw IllegalStateException("ساخت فایل ${fileSpec.path} ناموفق بود؛ به‌جای فایل ناقص، پروژه متوقف شد.")
         }
+        return generated.removePrefix("\\u0060\\u0060\\u0060kotlin").removePrefix("\\u0060\\u0060\\u0060gradle").removePrefix("\\u0060\\u0060\\u0060xml").removePrefix("\\u0060\\u0060\\u0060").removeSuffix("\\u0060\\u0060\\u0060").trim()
     }
     
     private fun zipProject(projectDir: File): File {
@@ -181,8 +175,8 @@ class AppBuilderMode(private val context: Context) {
                         input.copyTo(zip)
                     }
                     zip.closeEntry()
-                    _state.value = BuildState.Building(
-                        50 + ((index + 1) * 50 / files.size.coerceAtLeast(1))
+                    _state.value = BuildState.Packaging(
+                        (index + 1) * 100 / files.size.coerceAtLeast(1)
                     )
                 }
             }
