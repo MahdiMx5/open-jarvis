@@ -82,18 +82,27 @@ class TinyAvaEngine private constructor(private val appContext: Context) {
         val dir = File(appContext.filesDir, "tiny_ava_models_v4")
         if (!dir.exists()) dir.mkdirs()
         val files = listOf(
-            "models/g2p_encoder.onnx" to "g2p_encoder.onnx",
-            "models/g2p_decoder.onnx" to "g2p_decoder.onnx",
-            "models/tiny-ava-v2.onnx" to "tiny-ava-v2.onnx",
+            Triple("models/g2p_encoder.onnx", "g2p_encoder.onnx", 3_459_754L),
+            Triple("models/g2p_decoder.onnx", "g2p_decoder.onnx", 5_305_604L),
+            Triple("models/tiny-ava-v2.onnx", "tiny-ava-v2.onnx", 36_034_045L),
         )
-        for ((assetPath, outName) in files) {
+        for ((assetPath, outName, expectedSize) in files) {
             val out = File(dir, outName)
-            if (out.exists() && out.length() > 0L) continue
+            if (out.isFile && out.length() == expectedSize) continue
             val tmp = File(dir, "$outName.tmp")
+            tmp.delete()
             appContext.assets.open(assetPath).use { input ->
                 FileOutputStream(tmp).use { output -> input.copyTo(output) }
             }
-            tmp.renameTo(out)
+            if (tmp.length() != expectedSize) {
+                tmp.delete()
+                throw IllegalStateException("Offline voice model asset is incomplete: $outName")
+            }
+            out.delete()
+            if (!tmp.renameTo(out)) {
+                tmp.copyTo(out, overwrite = true)
+                tmp.delete()
+            }
         }
         return dir
     }
