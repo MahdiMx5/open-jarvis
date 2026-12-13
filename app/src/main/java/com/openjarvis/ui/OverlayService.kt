@@ -78,12 +78,14 @@ class OverlayService : LifecycleService(), SavedStateRegistryOwner {
     private var messageNotificationId = 20
 
     private var isInitialized = false
+    private var quietMode = false
 
     override fun onCreate() {
         super.onCreate()
         savedStateController.performAttach()
         savedStateController.performRestore(null)
         serviceRunning = true
+        quietMode = getSharedPreferences("jarvis_runtime", MODE_PRIVATE).getBoolean("quiet_mode", false)
 
         // Promote the service before doing database, crypto, or AI initialization.
         startForeground(NOTIFICATION_ID, createNotification(), android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE)
@@ -113,13 +115,13 @@ class OverlayService : LifecycleService(), SavedStateRegistryOwner {
                     is com.openjarvis.agent.AgentState.Done -> {
                         processingCommand = false
                         recordChatMessage("assistant", state.result)
-                        postReplyNotification(state.result)
+                        if (!quietMode) postReplyNotification(state.result)
                         beginInterruptibleSpeech(state.result)
                     }
                     is com.openjarvis.agent.AgentState.Error -> {
                         processingCommand = false
                         recordChatMessage("assistant", state.message)
-                        postReplyNotification(state.message)
+                        if (!quietMode) postReplyNotification(state.message)
                         beginInterruptibleSpeech(state.message)
                     }
                     else -> Unit
@@ -151,6 +153,7 @@ class OverlayService : LifecycleService(), SavedStateRegistryOwner {
     }
 
     private fun attachFloatingOverlay() {
+        if (quietMode || overlayView != null) return
         if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.M &&
             !android.provider.Settings.canDrawOverlays(this)
         ) {
@@ -209,6 +212,14 @@ class OverlayService : LifecycleService(), SavedStateRegistryOwner {
         } catch (error: Exception) {
             Log.e(TAG, "Unable to attach floating overlay window", error)
         }
+    }
+
+    private fun detachFloatingOverlay() {
+        val view = overlayView ?: return
+        runCatching { windowManager?.removeView(view) }
+            .onFailure { Log.w(TAG, "Unable to hide floating overlay", it) }
+        overlayView = null
+        windowManager = null
     }
 
     private suspend fun initializeServices() {
@@ -341,6 +352,40 @@ class OverlayService : LifecycleService(), SavedStateRegistryOwner {
             scheduleWakeListening(500L)
             return
         }
+
+        val normalized = command.lowercase(Locale.ROOT).replace('‌', ' ').replace(Regex("\\s+"), " ").trim()
+        val showScreenPhrases = listOf("بیا روی صفحه", "بیار روی صفحه", "صفحه رو باز کن", "صفحه را باز کن", "نمایش بده")
+        if (showScreenPhrases.any { normalized.contains(it) }) {
+            quietMode = false
+            getSharedPreferences("jarvis_runtime", MODE_PRIVATE).edit().putBoolean("quiet_mode", false).apply()
+            attachFloatingOverlay()
+            runCatching {
+                startActivity(Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP))
+            }.onFailure { Log.e(TAG, "Unable to show MX5 screen", it) }
+            voiceManager.speak("صفحهٔ MX5 را باز کردم.")
+            return
+        }
+
+        val quietPhrases = listOf("فعلا انجام بده", "فعلاً انجام بده", "فعلا کار رو انجام بده", "فعلاً کار رو انجام بده", "برو انجام بده", "در پس زمینه انجام بده", "در پس‌زمینه انجام بده", "بی صدا انجام بده", "بی‌صدا انجام بده", "بدون نمایش انجام بده")
+        val quietPhrase = quietPhrases.firstOrNull { normalized.startsWith(it) }
+        if (quietPhrase != null) {
+            quietMode = true
+            getSharedPreferences("jarvis_runtime", MODE_PRIVATE).edit().putBoolean("quiet_mode", true).apply()
+            detachFloatingOverlay()
+            val remaining = command.drop(quietPhrase.length).trim().trim(',', '،', ':', '-', '؛')
+            if (remaining.isBlank()) {
+                voiceManager.speak("حالت اجرای پس‌زمینه فعال شد. برای نمایش صفحه بگو: بیا روی صفحه.")
+                scheduleWakeListening(1200L)
+                return
+            }
+            recordChatMessage("user", remaining)
+            if (openMediaSearch(remaining)) return
+            processingCommand = true
+            voiceManager.resetState()
+            executeCommand(remaining)
+            return
+        }
+
         recordChatMessage("user", command)
         if (openMediaSearch(command)) return
         processingCommand = true
