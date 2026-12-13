@@ -103,10 +103,10 @@ class VoiceManager(private val context: Context) {
 
     fun getSpeechRate(): Float = prefs.getFloat(KEY_SPEECH_RATE, 0.96f)
 
-    fun getRecognitionLanguage(): String = prefs.getString(KEY_RECOGNITION_LANGUAGE, "fa-IR") ?: "fa-IR"
+    fun getRecognitionLanguage(): String = prefs.getString(KEY_RECOGNITION_LANGUAGE, "fa-IR")?.takeIf { it in setOf("fa-IR", "es-ES", "de-DE") } ?: "fa-IR"
 
     fun setRecognitionLanguage(languageTag: String) {
-        val supported = setOf("fa-IR", "en-US", "en-AU", "es-ES", "de-DE")
+        val supported = setOf("fa-IR", "es-ES", "de-DE")
         val safeLanguage = languageTag.takeIf { it in supported } ?: "fa-IR"
         prefs.edit().putString(KEY_RECOGNITION_LANGUAGE, safeLanguage).apply()
         sttEngine.setRecognitionLanguage(safeLanguage)
