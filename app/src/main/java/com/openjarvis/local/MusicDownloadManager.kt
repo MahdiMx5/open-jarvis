@@ -20,6 +20,67 @@ object MusicDownloadManager {
         .readTimeout(25, TimeUnit.SECONDS)
         .build()
 
+    data class LocalTrack(val title: String, val artist: String, val uri: Uri)
+
+    /**
+     * Searches only the user's indexed local music library. It never opens a browser
+     * or downloads a substitute when the requested track is not present.
+     */
+    suspend fun findLocalTrack(context: Context, requestedTitle: String): Result<LocalTrack?> =
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            runCatching {
+                val query = requestedTitle.trim()
+                require(query.length >= 2) { "نام آهنگ مشخص نیست." }
+                if (!hasLibraryPermission(context)) {
+                    throw IllegalStateException("برای جست‌وجوی آهنگ‌های گوشی، مجوز «موسیقی و صدا» را در تنظیمات MX5 فعال کن.")
+                }
+
+                val queryTokens = normalize(query).split(' ').filter { it.length > 1 }.toSet()
+                if (queryTokens.isEmpty()) return@runCatching null
+
+                val projection = arrayOf(
+                    MediaStore.Audio.Media._ID,
+                    MediaStore.Audio.Media.TITLE,
+                    MediaStore.Audio.Media.ARTIST,
+                    MediaStore.Audio.Media.DISPLAY_NAME
+                )
+                val selection = "${MediaStore.Audio.Media.IS_MUSIC} != 0"
+                val volumes = runCatching { MediaStore.getExternalVolumeNames(context) }
+                    .getOrElse { setOf(MediaStore.VOLUME_EXTERNAL) }
+
+                var best: LocalTrack? = null
+                var bestScore = 0
+                for (volume in volumes) {
+                    val collection = MediaStore.Audio.Media.getContentUri(volume)
+                    context.contentResolver.query(collection, projection, selection, null, null)?.use { cursor ->
+                        val idColumn = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media._ID)
+                        val titleColumn = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.TITLE)
+                        val artistColumn = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.ARTIST)
+                        val nameColumn = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.DISPLAY_NAME)
+                        while (cursor.moveToNext()) {
+                            val title = cursor.getString(titleColumn).orEmpty()
+                            val artist = cursor.getString(artistColumn).orEmpty()
+                            val fileName = cursor.getString(nameColumn).orEmpty()
+                            val titleScore = titleMatchScore(query, title)
+                            val combinedScore = titleMatchScore(query, "$title $artist $fileName")
+                            val score = maxOf(titleScore, combinedScore)
+                            if (score > bestScore) {
+                                val id = cursor.getLong(idColumn)
+                                best = LocalTrack(
+                                    title = title.ifBlank { fileName },
+                                    artist = artist,
+                                    uri = Uri.withAppendedPath(collection, id.toString())
+                                )
+                                bestScore = score
+                            }
+                        }
+                    }
+                }
+                val threshold = minimumMatchScore(query)
+                if (bestScore < threshold) null else best
+            }
+        }
+
     data class DownloadResult(val title: String, val alreadyPresent: Boolean, val downloadId: Long = -1L)
 
     suspend fun download(context: Context, requestedTitle: String): Result<DownloadResult> =
