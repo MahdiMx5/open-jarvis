@@ -13,12 +13,12 @@ object MusicPlayerRouter {
     data class Player(val packageName: String, val label: String)
 
     fun requestedPlayerName(command: String): String? {
-        val pattern = Regex("(?:با|از طریق)\\s+([\\p{L}\\p{N}._ -]+?)\\s+(?:پخش کن|پخشش کن|بذار|بزار)")
+        val pattern = Regex("(?:با|از طریق|with|using|con|mediante|mit|über)\\s+([\\p{L}\\p{N}._ -]+?)\\s+(?:پخش کن|پخشش کن|بذار|بزار|play|reproduce|reproducir|abspielen)")
         return pattern.find(command)?.groupValues?.getOrNull(1)?.trim()?.takeIf { it.isNotBlank() }
     }
 
     fun stripPlayerClause(command: String): String {
-        val pattern = Regex("(?:با|از طریق)\\s+[\\p{L}\\p{N}._ -]+?\\s+(?:پخش کن|پخشش کن|بذار|بزار)")
+        val pattern = Regex("(?:با|از طریق|with|using|con|mediante|mit|über)\\s+[\\p{L}\\p{N}._ -]+?\\s+(?:پخش کن|پخشش کن|بذار|بزار|play|reproduce|reproducir|abspielen)")
         return command.replace(pattern, " ").replace(Regex("\\s+"), " ").trim()
     }
 
