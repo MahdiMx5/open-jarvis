@@ -47,7 +47,8 @@ class SettingsActivity : ComponentActivity() {
             OpenJarvisTheme {
                 SettingsScreen(
                     onNavigateBack = { finish() },
-                    onOpenProfile = { startActivity(Intent(this@SettingsActivity, ProfileActivity::class.java)) },\n                    onOpenProtectedSpace = { startActivity(Intent(this@SettingsActivity, com.openjarvis.security.ProtectedSpaceActivity::class.java)) },
+                    onOpenProfile = { startActivity(Intent(this@SettingsActivity, ProfileActivity::class.java)) },
+                    onOpenProtectedSpace = { startActivity(Intent(this@SettingsActivity, com.openjarvis.security.ProtectedSpaceActivity::class.java)) },
                     onSaveProvider = { name, baseUrl, apiKey, model ->
                         saveProviderSettings(name, baseUrl, apiKey, model)
                     },
