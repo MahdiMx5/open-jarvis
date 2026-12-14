@@ -200,6 +200,27 @@ class LongTermMemoryStore(context: Context) {
                 .takeIf { it.isNotBlank() }
         }
 
+        private val learningPrefixes = listOf(
+            "از این به بعد", "ترجیح میدم", "ترجیح می‌دم", "من ترجیح می‌دهم",
+            "اصلاحش کن", "اصلاح می‌کنم", "اشتباهه،", "اشتباه است،",
+            "نه، منظورم اینه", "نه منظورم اینه", "این رو اشتباه فهمیدی",
+            "این را اشتباه فهمیدی", "یادت باشه که", "درستش اینه که",
+            "from now on", "i prefer", "my preference is", "that's incorrect",
+            "that is incorrect", "correction:", "you misunderstood"
+        )
+
+        fun extractLearningRequest(command: String): String? {
+            val value = command.trim()
+            val prefix = learningPrefixes.firstOrNull {
+                value.startsWith(it, ignoreCase = true)
+            } ?: return null
+            val detail = value.substring(prefix.length)
+                .trim()
+                .trimStart(':', '،', ',', '-', ' ')
+            if (detail.length < 4 || containsSensitiveCredential(detail)) return null
+            return "ترجیح یا اصلاح صریح کاربر: " + detail.take(MAX_CONTENT_LENGTH - 40)
+        }
+
         private fun containsSensitiveCredential(value: String): Boolean {
             val normalized = value.lowercase()
             val sensitiveTerms = listOf(
