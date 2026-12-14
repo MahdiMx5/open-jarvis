@@ -220,6 +220,7 @@ class ProtectedSpaceActivity : ComponentActivity(), TextToSpeech.OnInitListener 
         getSharedPreferences(JarvisAccessibilityService.LOCK_PREFS, MODE_PRIVATE).edit()
             .putStringSet(JarvisAccessibilityService.KEY_SELECTED_APPS, selectedAppPackages.toSet())
             .putInt(JarvisAccessibilityService.KEY_RELOCK_DELAY_SECONDS, relockDelaySeconds.coerceIn(0, 300))
+            .putBoolean(JarvisAccessibilityService.KEY_VOICE_LOCK_ENABLED, enabled)
             .apply()
         status = "تنظیمات قفل صوتی ذخیره شد."
     }
