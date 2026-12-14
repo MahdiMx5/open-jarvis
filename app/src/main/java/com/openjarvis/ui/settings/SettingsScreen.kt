@@ -60,7 +60,8 @@ data class ProviderFormSettings(
 @Composable
 fun SettingsScreen(
     onNavigateBack: () -> Unit,
-    onOpenProfile: () -> Unit,\n    onOpenProtectedSpace: () -> Unit,
+    onOpenProfile: () -> Unit,
+    onOpenProtectedSpace: () -> Unit,
     onSaveProvider: (String, String, String, String) -> Unit,
     onLoadProvider: (String) -> ProviderFormSettings,
     onTestConnection: suspend () -> Result<Long>,
