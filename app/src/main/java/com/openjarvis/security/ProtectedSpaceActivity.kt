@@ -135,7 +135,7 @@ class ProtectedSpaceActivity : ComponentActivity(), TextToSpeech.OnInitListener 
                             Divider()
                             Text("قفل برنامه‌های انتخابی شیائومی", style = MaterialTheme.typography.titleMedium)
                             Text(
-                                "MX5 قفل خودِ شیائومی را تغییر نمی‌دهد؛ فقط پس از بازشدن برنامه، اثر انگشت و سؤال صوتی را بررسی می‌کند.",
+                                "قفل و اثر انگشت را شیائومی انجام می‌دهد؛ MX5 فقط بعد از بازشدن برنامه سؤال صوتی می‌پرسد.",
                                 style = MaterialTheme.typography.bodySmall
                             )
                             OutlinedButton(onClick = { showAppPicker = true }, modifier = Modifier.fillMaxWidth()) {
@@ -238,6 +238,12 @@ class ProtectedSpaceActivity : ComponentActivity(), TextToSpeech.OnInitListener 
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
             pendingEntryAfterPermission = true
             ActivityCompat.requestPermissions(this, arrayOf(Manifest.permission.RECORD_AUDIO), REQUEST_AUDIO)
+            return
+        }
+        // Xiaomi's native App Lock already handled the biometric step.
+        // For selected apps, MX5 performs only the spoken challenge.
+        if (appLockTargetPackage != null) {
+            askVoiceChallenge()
             return
         }
         val prompt = BiometricPrompt(
