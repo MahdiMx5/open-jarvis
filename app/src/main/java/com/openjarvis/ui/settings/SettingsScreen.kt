@@ -116,6 +116,20 @@ fun SettingsScreen(
                 .statusBarsPadding()
         ) {
             SettingsHeader(onNavigateBack = onNavigateBack)
+            Surface(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 10.dp).clickable(onClick = onOpenProtectedSpace),
+                shape = RoundedCornerShape(16.dp),
+                color = VoidColor.Void900,
+                border = BorderStroke(1.dp, VoidColor.BorderSubtle)
+            ) {
+                Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("محیط محافظت‌شده MX5", color = VoidColor.TextPrimary, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                        Text("قفل اثر انگشت و چالش صوتی قابل تنظیم", color = VoidColor.TextDisabled, fontSize = 11.sp)
+                    }
+                    Icon(Icons.Default.KeyboardArrowLeft, contentDescription = null, tint = VoidColor.Cyan)
+                }
+            }
             
             Column(
                 modifier = Modifier
