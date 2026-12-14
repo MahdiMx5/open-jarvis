@@ -17,6 +17,7 @@ class ContactCallActivity : Activity() {
     private var tts: TextToSpeech? = null
     private var ttsReady = false
     private var requestedName = ""
+    private var pendingCallNumber: String? = null
 
     data class ContactNumber(val name: String, val number: String)
 
@@ -89,15 +90,21 @@ class ContactCallActivity : Activity() {
 
     private fun requestCallPermissionOrDial(number: String) {
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.CALL_PHONE) == PackageManager.PERMISSION_GRANTED) {
-            try {
-                startActivity(Intent(Intent.ACTION_CALL, Uri.fromParts("tel", number, null)))
-            } catch (_: SecurityException) {
-                openDialer(number)
-            }
+            placeCall(number)
         } else {
-            openDialer(number)
+            pendingCallNumber = number
+            ActivityCompat.requestPermissions(this, arrayOf(Manifest.permission.CALL_PHONE), REQUEST_CALL)
         }
-        finish()
+    }
+
+    private fun placeCall(number: String) {
+        try {
+            startActivity(Intent(Intent.ACTION_CALL, Uri.fromParts("tel", number, null)))
+        } catch (_: SecurityException) {
+            openDialer(number)
+        } finally {
+            finish()
+        }
     }
 
     private fun openDialer(number: String) {
@@ -118,8 +125,20 @@ class ContactCallActivity : Activity() {
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
-        if (requestCode == REQUEST_CONTACTS && grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED) findMatches()
-        else announceAndFinish("برای پیدا کردن مخاطب، مجوز مخاطبان لازم است.")
+        when (requestCode) {
+            REQUEST_CONTACTS -> {
+                if (grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED) findMatches()
+                else announceAndFinish("برای پیدا کردن مخاطب، مجوز مخاطبان لازم است.")
+            }
+            REQUEST_CALL -> {
+                val number = pendingCallNumber
+                if (number != null && grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED) placeCall(number)
+                else if (number != null) {
+                    openDialer(number)
+                    finish()
+                }
+            }
+        }
     }
 
     override fun onDestroy() {
@@ -131,5 +150,6 @@ class ContactCallActivity : Activity() {
     companion object {
         const val EXTRA_NAME = "com.openjarvis.contacts.NAME"
         private const val REQUEST_CONTACTS = 5103
+        private const val REQUEST_CALL = 5104
     }
 }
