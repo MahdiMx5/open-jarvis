@@ -165,7 +165,7 @@ class OverlayService : LifecycleService(), SavedStateRegistryOwner {
         try {
             val manager = getSystemService(WINDOW_SERVICE) as WindowManager
             val params = WindowManager.LayoutParams(
-                WindowManager.LayoutParams.MATCH_PARENT,
+                WindowManager.LayoutParams.WRAP_CONTENT,
                 WindowManager.LayoutParams.WRAP_CONTENT,
                 WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
                 WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
@@ -184,7 +184,7 @@ class OverlayService : LifecycleService(), SavedStateRegistryOwner {
                         val state by agentCore.state.collectAsState()
                         Box(
                             modifier = Modifier
-                                .fillMaxWidth()
+                                .widthIn(max = (resources.displayMetrics.widthPixels / resources.displayMetrics.density).dp)
                                 .padding(horizontal = 12.dp, vertical = 12.dp)
                                 .pointerInput(Unit) {
                                     detectDragGestures { change, dragAmount ->
