@@ -29,6 +29,7 @@ import com.google.mlkit.vision.objects.ObjectDetection
 import com.google.mlkit.vision.objects.defaults.ObjectDetectorOptions
 import java.io.File
 import java.util.Locale
+import com.openjarvis.voice.VoiceManager
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 import kotlin.math.max
@@ -47,12 +48,14 @@ class VisionCaptureActivity : Activity() {
     private lateinit var cameraExecutor: ExecutorService
     private var tts: TextToSpeech? = null
     private var ttsReady = false
+    private var voiceManager: VoiceManager? = null
     private var isAnalyzing = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         cameraExecutor = Executors.newSingleThreadExecutor()
         buildAccessibleUi()
+        voiceManager = runCatching { VoiceManager(this) }.getOrNull()
         tts = TextToSpeech(this) { status ->
             ttsReady = status == TextToSpeech.SUCCESS
             if (ttsReady) tts?.language = Locale("fa", "IR")
@@ -188,11 +191,12 @@ class VisionCaptureActivity : Activity() {
 
     private fun buildDescription(bitmap: Bitmap, labels: List<Pair<String, Float>>, objects: List<DetectedObject>): String {
         val parts = mutableListOf<String>()
-        val visibleLabels = labels.sortedByDescending { it.second }.take(5).map { it.first }.distinct()
+        val visibleLabels = labels.sortedByDescending { it.second }.take(5).map { translateLabel(it.first) }.distinct()
         if (visibleLabels.isNotEmpty()) parts += "موارد قابل تشخیص: " + visibleLabels.joinToString("، ")
 
         val objectDescriptions = objects.take(6).mapNotNull { item ->
-            val label = item.labels.maxByOrNull { it.confidence }?.text ?: return@mapNotNull null
+            val rawLabel = item.labels.maxByOrNull { it.confidence }?.text ?: return@mapNotNull null
+            val label = translateLabel(rawLabel)
             val rect = item.boundingBox
             val color = if (label.lowercase(Locale.ROOT) in COLOR_TARGETS) {
                 estimateColor(bitmap, rect.left, rect.top, rect.right, rect.bottom)
@@ -207,6 +211,35 @@ class VisionCaptureActivity : Activity() {
             return "نتوانستم مورد مشخصی را با اطمینان تشخیص بدهم. تصویر را واضح‌تر و با نور بهتر بگیر."
         }
         return parts.joinToString(". ") + ". این توصیف خودکار است؛ رنگ‌ها تقریبی‌اند و ممکن است دقیق نباشند."
+    }
+
+    private fun translateLabel(label: String): String {
+        return when (label.lowercase(Locale.ROOT)) {
+            "car", "automobile" -> "ماشین"
+            "person", "people", "human" -> "شخص"
+            "bicycle" -> "دوچرخه"
+            "motorcycle" -> "موتورسیکلت"
+            "bus" -> "اتوبوس"
+            "truck" -> "کامیون"
+            "chair" -> "صندلی"
+            "table" -> "میز"
+            "dog" -> "سگ"
+            "cat" -> "گربه"
+            "tree", "plant" -> "درخت یا گیاه"
+            "building", "house" -> "ساختمان"
+            "road", "street" -> "خیابان"
+            "traffic light" -> "چراغ راهنمایی"
+            "stop sign" -> "تابلوی ایست"
+            "cell phone", "mobile phone" -> "گوشی همراه"
+            "laptop", "computer" -> "رایانه"
+            "book" -> "کتاب"
+            "bottle" -> "بطری"
+            "cup" -> "فنجان"
+            "bag", "handbag" -> "کیف"
+            "door" -> "در"
+            "window" -> "پنجره"
+            else -> label
+        }
     }
 
     private fun estimateColor(bitmap: Bitmap, left: Int, top: Int, right: Int, bottom: Int): String? {
@@ -258,8 +291,11 @@ class VisionCaptureActivity : Activity() {
         statusView.text = message
         statusView.contentDescription = message
         statusView.announceForAccessibility(message)
-        if (ttsReady) tts?.speak(message, TextToSpeech.QUEUE_FLUSH, null, "mx5_vision_result")
-        else Toast.makeText(this, message, Toast.LENGTH_LONG).show()
+        if (message.isNotBlank()) {
+            if (voiceManager != null) voiceManager?.testSpeak(message)
+            else if (ttsReady) tts?.speak(message, TextToSpeech.QUEUE_FLUSH, null, "mx5_vision_result")
+            else Toast.makeText(this, message, Toast.LENGTH_LONG).show()
+        }
     }
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
@@ -270,6 +306,7 @@ class VisionCaptureActivity : Activity() {
 
     override fun onDestroy() {
         if (::cameraExecutor.isInitialized) cameraExecutor.shutdown()
+        voiceManager?.stopSpeaking()
         tts?.stop()
         tts?.shutdown()
         super.onDestroy()
