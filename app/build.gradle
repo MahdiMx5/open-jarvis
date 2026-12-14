@@ -3,7 +3,15 @@ plugins {
     id 'org.jetbrains.kotlin.android'
     id 'com.google.devtools.ksp'
     id 'org.jetbrains.kotlin.plugin.serialization' version '1.9.20'
+    id 'com.google.gms.google-services'
 }
+
+def mx5KeystorePath = System.getenv('MX5_KEYSTORE_PATH')
+def mx5KeystorePassword = System.getenv('MX5_KEYSTORE_PASSWORD')
+def mx5KeyAlias = System.getenv('MX5_KEY_ALIAS')
+def mx5KeyPassword = System.getenv('MX5_KEY_PASSWORD')
+def hasMx5Signing = [mx5KeystorePath, mx5KeystorePassword, mx5KeyAlias, mx5KeyPassword]
+        .every { it != null && !it.trim().isEmpty() }
 
 android {
     namespace 'com.openjarvis'
@@ -11,12 +19,23 @@ android {
 
     defaultConfig {
         applicationId "com.openjarvis"
-        minSdk 26
+        minSdk 30
         targetSdk 34
-        versionCode 1
-        versionName "1.0.0"
+        versionCode 3
+        versionName "1.0.2"
 
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
+    }
+
+    if (hasMx5Signing) {
+        signingConfigs {
+            mx5 {
+                storeFile file(mx5KeystorePath)
+                storePassword mx5KeystorePassword
+                keyAlias mx5KeyAlias
+                keyPassword mx5KeyPassword
+            }
+        }
     }
 
     buildTypes {
@@ -27,7 +46,14 @@ android {
         }
         debug {
             debuggable true
+            if (hasMx5Signing) {
+                signingConfig signingConfigs.mx5
+            }
         }
+    }
+
+    androidResources {
+        noCompress += ['onnx']
     }
 
     compileOptions {
@@ -50,10 +76,17 @@ android {
 }
 
 dependencies {
-    implementation 'androidx.core:core-ktx:1.12.0'
+    implementation platform('com.google.firebase:firebase-bom:33.7.0')
+    implementation 'com.google.firebase:firebase-auth'
+    implementation 'androidx.credentials:credentials:1.3.0'
+    implementation 'androidx.credentials:credentials-play-services-auth:1.3.0'
+    implementation 'com.google.android.libraries.identity.googleid:googleid:1.1.1'
+
+    implementation 'androidx.biometric:biometric:1.1.0'\n    implementation 'androidx.core:core-ktx:1.12.0'
     implementation 'androidx.appcompat:appcompat:1.6.1'
     implementation 'com.google.android.material:material:1.11.0'
     implementation 'androidx.activity:activity-ktx:1.8.2'
+    implementation 'androidx.activity:activity-compose:1.8.2'
     implementation 'androidx.constraintlayout:constraintlayout:2.1.4'
     implementation platform('androidx.compose:compose-bom:2023.10.01')
     implementation 'androidx.compose.ui:ui'
@@ -63,6 +96,7 @@ dependencies {
     implementation 'androidx.compose.foundation:foundation'
     implementation 'androidx.compose.material:material-icons-extended'
     implementation 'androidx.compose.animation:animation'
+    implementation 'androidx.lifecycle:lifecycle-runtime:2.7.0'
     implementation 'androidx.lifecycle:lifecycle-runtime-ktx:2.7.0'
     implementation 'androidx.lifecycle:lifecycle-service:2.7.0'
     implementation 'androidx.lifecycle:lifecycle-viewmodel-compose:2.7.0'
@@ -77,8 +111,21 @@ dependencies {
     implementation 'com.squareup.okhttp3:okhttp-sse:4.12.0'
     implementation 'androidx.work:work-runtime-ktx:2.9.0'
     implementation 'com.google.mlkit:text-recognition:16.0.0'
+    // CameraX capture and on-device scene/object recognition for accessible vision.
+    implementation 'androidx.camera:camera-camera2:1.3.4'
+    implementation 'androidx.camera:camera-lifecycle:1.3.4'
+    implementation 'androidx.camera:camera-view:1.3.4'
+    implementation 'androidx.camera:camera-video:1.3.4'
+    implementation 'com.google.mlkit:image-labeling:17.0.9'
+    implementation 'com.google.mlkit:object-detection:17.0.2'
+    implementation 'org.jsoup:jsoup:1.17.2'
+    // Apache-2.0 offline multilingual speech recognition (Farsi, Spanish, German).
+    implementation 'net.java.dev.jna:jna:5.18.1@aar'
+    implementation 'com.alphacephei:vosk-android:0.3.75@aar'
+    // Apache-2.0 ONNX Runtime used by the bundled offline Persian voice.
+    implementation 'com.microsoft.onnxruntime:onnxruntime-android:1.20.0'
     ksp 'androidx.room:room-compiler:2.6.1'
-    
+
     testImplementation 'junit:junit:4.13.2'
     testImplementation 'org.jetbrains.kotlinx:kotlinx-coroutines-test:1.7.3'
     androidTestImplementation 'androidx.test.ext:junit:1.1.5'

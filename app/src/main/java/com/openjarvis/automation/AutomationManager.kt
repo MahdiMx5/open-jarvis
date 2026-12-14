@@ -80,10 +80,22 @@ class AutomationManager(private val context: Context) {
 
     suspend fun runNow(id: String) =
         withContext(Dispatchers.IO) {
-            val automation =
-                dao.getById(id)?.toAutomation() ?: return@withContext
+            val automation = dao.getById(id)?.toAutomation() ?: return@withContext
+            val request = OneTimeWorkRequestBuilder<AutomationWorker>()
+                .setInputData(
+                    workDataOf(
+                        "automation_id" to automation.id,
+                        "automation_command" to automation.command
+                    )
+                )
+                .addTag(automation.id)
+                .build()
 
-            executeAutomation(automation)
+            WorkManager.getInstance(context).enqueueUniqueWork(
+                "manual-${automation.id}",
+                ExistingWorkPolicy.REPLACE,
+                request
+            )
         }
 
     private suspend fun scheduleAutomation(automation: Automation) {
@@ -199,22 +211,6 @@ class AutomationManager(private val context: Context) {
     private fun cancelAutomation(id: String) {
         WorkManager.getInstance(context)
             .cancelAllWorkByTag(id)
-    }
-
-    private suspend fun executeAutomation(automation: Automation) {
-        val result = try {
-            "success"
-        } catch (e: Exception) {
-            "error: ${e.message}"
-        }
-
-        val updated = automation.copy(
-            lastRun = System.currentTimeMillis(),
-            lastResult = result,
-            runCount = automation.runCount + 1
-        )
-
-        dao.update(updated.toEntity())
     }
 
     private fun calculateDelay(

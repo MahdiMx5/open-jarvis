@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.room.*
 import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
+import kotlinx.coroutines.flow.first
 
 @Entity(tableName = "automations")
 data class AutomationEntity(
@@ -155,26 +156,53 @@ class AutomationWorker(
             ?: return Result.failure()
 
         return try {
-            val db = AutomationDB.getInstance(applicationContext)
-            val dao = db.automationDao()
-
-            val entity = dao.getById(id)
+            val dao = AutomationDB.getInstance(applicationContext).automationDao()
+            val automation = dao.getById(id)?.toAutomation()
                 ?: return Result.failure()
 
-            val automation = entity.toAutomation()
+            val agent = com.openjarvis.agent.AgentCore(applicationContext)
+            agent.executeTask(automation.command)
 
-            kotlinx.coroutines.delay(2000)
+            val finalState = kotlinx.coroutines.withTimeoutOrNull(120_000L) {
+                agent.state.first { state ->
+                    state is com.openjarvis.agent.AgentState.Done ||
+                        state is com.openjarvis.agent.AgentState.Error
+                }
+            }
+
+            val resultText = when (finalState) {
+                is com.openjarvis.agent.AgentState.Done -> "success: ${finalState.result.take(300)}"
+                is com.openjarvis.agent.AgentState.Error -> "error: ${finalState.message.take(300)}"
+                null -> "error: task timed out after 120 seconds"
+                else -> "error: task ended in an unknown state"
+            }
 
             val updated = automation.copy(
                 lastRun = System.currentTimeMillis(),
-                lastResult = "success",
+                lastResult = resultText,
                 runCount = automation.runCount + 1
             )
-
             dao.update(updated.toEntity())
 
-            Result.success()
+            if (finalState is com.openjarvis.agent.AgentState.Done) {
+                Result.success()
+            } else {
+                Result.failure()
+            }
         } catch (e: Exception) {
+            runCatching {
+                val dao = AutomationDB.getInstance(applicationContext).automationDao()
+                val automation = dao.getById(id)?.toAutomation()
+                if (automation != null) {
+                    dao.update(
+                        automation.copy(
+                            lastRun = System.currentTimeMillis(),
+                            lastResult = "error: ${e.message.orEmpty().take(300)}",
+                            runCount = automation.runCount + 1
+                        ).toEntity()
+                    )
+                }
+            }
             Result.failure()
         }
     }

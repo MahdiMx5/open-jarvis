@@ -8,6 +8,10 @@ import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
+import java.io.FileInputStream
+import java.io.BufferedInputStream
+import java.util.zip.ZipEntry
+import java.util.zip.ZipOutputStream
 
 class AppBuilderMode(private val context: Context) {
     
@@ -22,7 +26,9 @@ class AppBuilderMode(private val context: Context) {
         data class Planning(val summary: String) : BuildState()
         data class Generating(val file: String, val progress: Int) : BuildState()
         data class Building(val percent: Int) : BuildState()
+        data class Packaging(val percent: Int) : BuildState()
         object Installing : BuildState()
+        data class SourceArchiveReady(val appName: String, val archivePath: String) : BuildState()
         data class Complete(val appName: String, val apkPath: String?) : BuildState()
         data class Error(val message: String, val partialPath: String?) : BuildState()
     }
@@ -51,32 +57,41 @@ class AppBuilderMode(private val context: Context) {
     }
     
     suspend fun generateProject(spec: AppSpec) = withContext(Dispatchers.IO) {
-        val projectDir = File(outputDir, spec.packageSafeName).also { it.mkdirs() }
-        
+        val safeSpec = spec.copy(
+            packageSafeName = sanitizeProjectName(spec.packageSafeName),
+            packageName = "com.jarvisbuilt.${sanitizeProjectName(spec.packageSafeName)}",
+            screens = spec.screens.map { it.copy(name = sanitizeScreenName(it.name)) }
+        )
+        val canonicalOutput = outputDir.canonicalFile
+        val projectDir = File(canonicalOutput, safeSpec.packageSafeName).canonicalFile
+        require(projectDir.path.startsWith(canonicalOutput.path + File.separator)) {
+            "Invalid generated project directory"
+        }
+        projectDir.mkdirs()
+
         _state.value = BuildState.Generating("build.gradle", 0)
-        
-        val filesToGenerate = buildFileList(spec)
-        
+
+        val filesToGenerate = buildFileList(safeSpec)
+
         filesToGenerate.forEachIndexed { index, fileSpec ->
             _state.value = BuildState.Generating(
                 fileSpec.path,
                 (index * 100 / filesToGenerate.size)
             )
-            
-            val content = generateFileContent(fileSpec, spec)
-            val file = File(projectDir, fileSpec.path)
+
+            val content = generateFileContent(fileSpec, safeSpec)
+            val file = File(projectDir, fileSpec.path).canonicalFile
+            require(file.path.startsWith(projectDir.path + File.separator)) {
+                "Generated file path escaped the project directory"
+            }
             file.parentFile?.mkdirs()
             file.writeText(content)
         }
-        
-        _state.value = BuildState.Building(0)
-        
-        if (isGradleAvailable()) {
-            buildApk(projectDir)
-        } else {
-            zipProject(projectDir)
-            _state.value = BuildState.Complete(spec.appName, null)
-        }
+
+        _state.value = BuildState.Packaging(0)
+        val archive = zipProject(projectDir)
+        // This class only generates and packages source files; it does not compile an APK.
+        _state.value = BuildState.SourceArchiveReady(safeSpec.appName, archive.absolutePath)
     }
     
     private fun buildFileList(spec: AppSpec): List<FileSpec> {
@@ -91,7 +106,6 @@ class AppBuilderMode(private val context: Context) {
             FileSpec("app/src/main/res/values/colors.xml", FileType.XML),
             FileSpec("settings.gradle", FileType.GRADLE),
             FileSpec("gradle.properties", FileType.PROPERTIES),
-            FileSpec("local.properties", FileType.PROPERTIES),
             FileSpec("app/proguard-rules.pro", FileType.PROGUARD),
             FileSpec("README.md", FileType.MARKDOWN)
         ) + spec.screens.map { screen ->
@@ -128,39 +142,70 @@ class AppBuilderMode(private val context: Context) {
         }
         
         val result = llm.complete(prompt, "Generate ${fileSpec.path}")
-        return result.getOrNull() ?: generateStubFile(fileSpec, spec)
+        val generated = result.getOrNull()?.trim().orEmpty()
+        if (generated.isBlank()) {
+            throw IllegalStateException("ساخت فایل ${fileSpec.path} ناموفق بود؛ به‌جای فایل ناقص، پروژه متوقف شد.")
+        }
+        return generated.removePrefix("```kotlin").removePrefix("```gradle").removePrefix("```xml").removePrefix("```").removeSuffix("```").trim()
     }
     
-    private fun generateStubFile(fileSpec: FileSpec, spec: AppSpec): String {
-        return when (fileSpec.type) {
-            FileType.GRADLE -> """plugins { id 'com.android.application' }"""
-            FileType.GRADLE_APP -> """apply plugin: 'com.android.application'"""
-            FileType.MANIFEST -> """<manifest package="com.jarvisbuilt.${spec.packageSafeName}"/>"""
-            FileType.KOTLIN -> "package com.jarvisbuilt.${spec.packageSafeName}\n\nclass Generated"
-            FileType.XML -> """<?xml version="1.0"?><resources/>"""
-            FileType.PROPERTIES -> "android.useAndroidX=true"
-            FileType.PROGUARD -> "-keep class * { *; }"
-            FileType.MARKDOWN -> "# ${spec.appName}\n\nBuilt by Jarvis"
+    private fun zipProject(projectDir: File): File {
+        val canonicalOutput = outputDir.canonicalFile
+        val canonicalProject = projectDir.canonicalFile
+        require(canonicalProject.path.startsWith(canonicalOutput.path + File.separator)) {
+            "Project directory is outside the output folder"
+        }
+
+        val archive = File(canonicalOutput, "${projectDir.name}.zip")
+        val temporaryArchive = File(canonicalOutput, "${projectDir.name}.zip.tmp")
+        if (temporaryArchive.exists()) temporaryArchive.delete()
+
+        try {
+            ZipOutputStream(temporaryArchive.outputStream().buffered()).use { zip ->
+                val files = projectDir.walkTopDown().filter { it.isFile }.toList()
+                files.forEachIndexed { index, file ->
+                    val canonicalFile = file.canonicalFile
+                    require(canonicalFile.path.startsWith(canonicalProject.path + File.separator)) {
+                        "Generated file escaped the project directory"
+                    }
+                    val relativePath = canonicalProject.toPath()
+                        .relativize(canonicalFile.toPath()).toString().replace(File.separatorChar, '/')
+                    zip.putNextEntry(ZipEntry("${projectDir.name}/$relativePath"))
+                    BufferedInputStream(FileInputStream(canonicalFile)).use { input ->
+                        input.copyTo(zip)
+                    }
+                    zip.closeEntry()
+                    _state.value = BuildState.Packaging(
+                        (index + 1) * 100 / files.size.coerceAtLeast(1)
+                    )
+                }
+            }
+            if (archive.exists() && !archive.delete()) {
+                throw IllegalStateException("Unable to replace previous project archive")
+            }
+            if (!temporaryArchive.renameTo(archive)) {
+                throw IllegalStateException("Unable to finalize project archive")
+            }
+            return archive
+        } catch (error: Exception) {
+            temporaryArchive.delete()
+            throw error
         }
     }
     
-    private fun isGradleAvailable(): Boolean {
-        return try {
-            Runtime.getRuntime().exec("gradle --version")
-            true
-        } catch (e: Exception) {
-            false
-        }
+    private fun sanitizeProjectName(value: String): String {
+        return value.lowercase()
+            .replace(Regex("[^a-z0-9_-]"), "_")
+            .trim('_', '-')
+            .take(48)
+            .ifBlank { "myapp" }
     }
-    
-    private suspend fun buildApk(projectDir: File) {
-        _state.value = BuildState.Building(0)
+
+    private fun sanitizeScreenName(value: String): String {
+        val candidate = value.replace(Regex("[^A-Za-z0-9_]"), "").take(48)
+        return candidate.takeIf { it.firstOrNull()?.isLetter() == true } ?: "Screen"
     }
-    
-    private fun zipProject(projectDir: File) {
-        _state.value = BuildState.Complete(projectDir.name, null)
-    }
-    
+
     private fun parseAppSpec(json: JSONObject): AppSpec {
         return AppSpec(
             appName = json.optString("appName", "MyApp"),
@@ -215,7 +260,7 @@ class AppBuilderMode(private val context: Context) {
     )
     
     enum class FileType {
-        GRADLE, GRADLE_APP, MANIFEST, KOTLIN, XML, PROPERTIES, MARKDOWN
+        GRADLE, GRADLE_APP, MANIFEST, KOTLIN, XML, PROPERTIES, PROGUARD, MARKDOWN
     }
 }
 
@@ -228,7 +273,7 @@ data class AppSpec(
     val screens: List<ScreenSpec>,
     val entities: List<EntitySpec>,
     val permissions: List<String>,
-    val complexity: AppBuilderMode.Complexity
+    val complexity: Complexity
 )
 
 data class ScreenSpec(

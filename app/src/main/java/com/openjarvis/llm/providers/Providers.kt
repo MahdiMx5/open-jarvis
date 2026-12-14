@@ -11,9 +11,30 @@ import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
 import org.json.JSONObject
 
+private fun readProviderResponse(response: okhttp3.Response, providerName: String): String {
+    val body = response.body?.string().orEmpty()
+    if (!response.isSuccessful) {
+        val detail = runCatching {
+            val json = JSONObject(body)
+            when {
+                json.has("error") && json.opt("error") is JSONObject ->
+                    json.getJSONObject("error").optString("message")
+                json.has("error") -> json.optString("error")
+                json.has("message") -> json.optString("message")
+                else -> body.take(500)
+            }
+        }.getOrDefault(body.take(500))
+        throw IllegalStateException(
+            "$providerName request failed (HTTP ${response.code}): ${detail.ifBlank { "No error details returned" }}"
+        )
+    }
+    if (body.isBlank()) throw IllegalStateException("$providerName returned an empty response")
+    return body
+}
+
 class OpenRouterProvider(
     private val apiKey: String,
-    private val model: String = "meta-llama/llama-3-8b-instruct:free"
+    private val model: String = "openrouter/free"
 ) : LLMProvider {
     
     override val name: String = "OpenRouter"
@@ -50,7 +71,7 @@ class OpenRouterProvider(
                 .build()
             
             HttpClient.client.newCall(request).execute().use { response ->
-                val body = response.body?.string() ?: throw Exception("Empty response")
+                val body = readProviderResponse(response, name)
                 val json = JSONObject(body)
                 if (json.has("choices")) {
                     json.getJSONArray("choices")
@@ -69,15 +90,28 @@ class OpenRouterProvider(
     override suspend fun testConnection(): Result<Long> = withContext(Dispatchers.IO) {
         runCatching {
             val startTime = System.currentTimeMillis()
+            // Validate the exact chat-completions route and selected model, not just API-key access.
+            val requestBody = JSONObject().apply {
+                put("model", model)
+                put("messages", JSONArray().put(
+                    JSONObject().put("role", "user").put("content", "Reply with OK.")
+                ))
+                put("max_tokens", 8)
+            }.toString()
             val request = Request.Builder()
-                .url("$baseUrl/models")
+                .url("$baseUrl/chat/completions")
                 .addHeader("Authorization", "Bearer $apiKey")
-                .get()
+                .addHeader("Content-Type", "application/json")
+                .addHeader("HTTP-Referer", "https://github.com/MahdiMx5/open-jarvis")
+                .addHeader("X-Title", "Open MX5")
+                .post(requestBody.toRequestBody("application/json".toMediaType()))
                 .build()
-            
+
             HttpClient.client.newCall(request).execute().use { response ->
-                if (!response.isSuccessful) {
-                    throw Exception("HTTP ${response.code}")
+                val body = readProviderResponse(response, name)
+                val json = JSONObject(body)
+                if (!json.has("choices") || json.getJSONArray("choices").length() == 0) {
+                    throw IllegalStateException("OpenRouter test returned no completion choices")
                 }
             }
             System.currentTimeMillis() - startTime
@@ -119,7 +153,7 @@ class AnthropicProvider(
                 .build()
             
             HttpClient.client.newCall(request).execute().use { response ->
-                val body = response.body?.string() ?: throw Exception("Empty response")
+                val body = readProviderResponse(response, name)
                 val json = JSONObject(body)
                 if (json.has("content")) {
                     json.getJSONArray("content")
@@ -200,7 +234,7 @@ class OpenAIProvider(
                 .build()
             
             HttpClient.client.newCall(request).execute().use { response ->
-                val body = response.body?.string() ?: throw Exception("Empty response")
+                val body = readProviderResponse(response, name)
                 val json = JSONObject(body)
                 if (json.has("choices")) {
                     json.getJSONArray("choices")
@@ -219,15 +253,27 @@ class OpenAIProvider(
     override suspend fun testConnection(): Result<Long> = withContext(Dispatchers.IO) {
         runCatching {
             val startTime = System.currentTimeMillis()
+            // Test the same generation endpoint used by chat. A successful /models
+            // response alone does not prove that this key can use the selected model.
+            val requestBody = JSONObject().apply {
+                put("model", model)
+                put("messages", JSONArray().put(
+                    JSONObject().put("role", "user").put("content", "Reply with OK.")
+                ))
+                put("max_tokens", 1)
+            }.toString()
             val request = Request.Builder()
-                .url("$baseUrl/models")
+                .url("$baseUrl/chat/completions")
                 .addHeader("Authorization", "Bearer $apiKey")
-                .get()
+                .addHeader("Content-Type", "application/json")
+                .post(requestBody.toRequestBody("application/json".toMediaType()))
                 .build()
-            
+
             HttpClient.client.newCall(request).execute().use { response ->
-                if (!response.isSuccessful) {
-                    throw Exception("HTTP ${response.code}")
+                val body = readProviderResponse(response, name)
+                val json = JSONObject(body)
+                if (!json.has("choices") || json.getJSONArray("choices").length() == 0) {
+                    throw IllegalStateException("OpenAI test returned no completion choices")
                 }
             }
             System.currentTimeMillis() - startTime
@@ -236,7 +282,7 @@ class OpenAIProvider(
 }
 
 class OllamaProvider(
-    private val baseUrl: String,
+    override val baseUrl: String,
     private val model: String = "llama3"
 ) : LLMProvider {
     
@@ -269,7 +315,7 @@ class OllamaProvider(
                 .build()
             
             HttpClient.client.newCall(request).execute().use { response ->
-                val body = response.body?.string() ?: throw Exception("Empty response")
+                val body = readProviderResponse(response, name)
                 val json = JSONObject(body)
                 if (json.has("message")) {
                     json.getJSONObject("message").getString("content")
@@ -305,7 +351,7 @@ class OllamaProvider(
 }
 
 class CustomProvider(
-    private val baseUrl: String,
+    override val baseUrl: String,
     private val apiKey: String = "",
     private val model: String = "gpt-4o-mini"
 ) : LLMProvider {
@@ -343,7 +389,7 @@ class CustomProvider(
             }
             
             HttpClient.client.newCall(builder.build()).execute().use { response ->
-                val body = response.body?.string() ?: throw Exception("Empty response")
+                val body = readProviderResponse(response, name)
                 val json = JSONObject(body)
                 if (json.has("choices")) {
                     json.getJSONArray("choices")

@@ -10,6 +10,7 @@ import android.os.Handler
 import android.os.Looper
 import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
+import android.speech.RecognitionSupportCallback
 import android.speech.SpeechRecognizer
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -21,8 +22,8 @@ class AndroidSTTEngine(private val context: Context) : STTEngine {
     companion object {
         const val SAMPLE_RATE = 16000
         const val SILENCE_THRESHOLD = 500
-        const val SILENCE_TIMEOUT_MS = 1500L
-        const val MAX_RECORDING_MS = 30000L
+        const val SILENCE_TIMEOUT_MS = 3500L
+        const val MAX_RECORDING_MS = 60000L
     }
 
     private var recognizer: SpeechRecognizer? = null
@@ -33,6 +34,17 @@ class AndroidSTTEngine(private val context: Context) : STTEngine {
     private var currentCallback: ((String?) -> Unit)? = null
     private var currentErrorCallback: ((String) -> Unit)? = null
     private var pendingResult: String? = null
+    @Volatile private var speechDetectedListener: (() -> Unit)? = null
+
+    override fun setSpeechDetectedListener(listener: (() -> Unit)?) {
+        speechDetectedListener = listener
+    }
+    @Volatile private var recognitionLanguage: String = Locale.getDefault().toLanguageTag()
+
+    fun setRecognitionLanguage(languageTag: String) {
+        val supported = setOf("fa-IR", "en-US", "en-AU", "es-ES", "de-DE")
+        recognitionLanguage = languageTag.takeIf { it in supported } ?: "fa-IR"
+    }
 
     private val scope = CoroutineScope(Dispatchers.Main + SupervisorJob())
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -40,15 +52,17 @@ class AndroidSTTEngine(private val context: Context) : STTEngine {
     private var silenceStartTime = -1L
     private var recordingStartTime = -1L
 
-    init {
-        mainHandler.post {
-            recognizer = SpeechRecognizer.createSpeechRecognizer(context)
-            recognizer?.setRecognitionListener(object : RecognitionListener {
+    @Volatile private var usingOnDeviceRecognizer = false
+    @Volatile private var onlineFallbackAttempted = false
+
+    private val recognitionListener = object : RecognitionListener {
                 override fun onReadyForSpeech(params: Bundle?) {
                     _isListening.value = true
                 }
 
-                override fun onBeginningOfSpeech() {}
+                override fun onBeginningOfSpeech() {
+                    speechDetectedListener?.invoke()
+                }
 
                 override fun onRmsChanged(rmsdB: Float) {
                     if (rmsdB * 100 < SILENCE_THRESHOLD) {
@@ -72,21 +86,36 @@ class AndroidSTTEngine(private val context: Context) : STTEngine {
 
                 override fun onError(error: Int) {
                     _isListening.value = false
+                    val canFallbackToOnline = usingOnDeviceRecognizer &&
+                        !onlineFallbackAttempted &&
+                        (error == SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED ||
+                         error == SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE)
+                    if (canFallbackToOnline) {
+                        onlineFallbackAttempted = true
+                        recognizer?.destroy()
+                        createRecognizer(preferOnDevice = false)
+                        recognizer?.startListening(createRecognitionIntent())
+                        return
+                    }
                     val errorMessage = when (error) {
-                        SpeechRecognizer.ERROR_AUDIO -> "Audio recording error"
-                        SpeechRecognizer.ERROR_CLIENT -> "Client error"
-                        SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> "Missing permissions"
-                        SpeechRecognizer.ERROR_NETWORK -> "Network error"
-                        SpeechRecognizer.ERROR_NETWORK_TIMEOUT -> "Network timeout"
-                        SpeechRecognizer.ERROR_NO_MATCH -> "No speech detected"
-                        SpeechRecognizer.ERROR_RECOGNIZER_BUSY -> "Recognizer busy"
-                        SpeechRecognizer.ERROR_SERVER -> "Server error"
-                        SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> "Speech timeout"
-                        else -> "Unknown error"
+                        SpeechRecognizer.ERROR_AUDIO -> "خطا در دریافت صدای میکروفون"
+                        SpeechRecognizer.ERROR_CLIENT -> "ارتباط با سرویس تشخیص گفتار قطع شد؛ دوباره تلاش کن"
+                        SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> "اجازه استفاده از میکروفون داده نشده است"
+                        SpeechRecognizer.ERROR_NETWORK -> "اتصال شبکه برای تشخیص گفتار در دسترس نیست"
+                        SpeechRecognizer.ERROR_NETWORK_TIMEOUT -> "پاسخ سرویس تشخیص گفتار بیش از حد طول کشید"
+                        SpeechRecognizer.ERROR_NO_MATCH -> "گفتاری تشخیص داده نشد؛ واضح‌تر و دوباره صحبت کن"
+                        SpeechRecognizer.ERROR_RECOGNIZER_BUSY -> "سرویس تشخیص گفتار مشغول است؛ چند لحظه بعد تلاش کن"
+                        SpeechRecognizer.ERROR_SERVER -> "سرویس تشخیص گفتار خطا داد"
+                        SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> "صدایی دریافت نشد"
+                        SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED -> "زبان انتخاب‌شده توسط سرویس تشخیص گفتار پشتیبانی نمی‌شود"
+                        SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE -> "بسته زبان انتخاب‌شده نصب یا در دسترس نیست"
+                        else -> "خطای ناشناخته در تشخیص گفتار"
                     }
                     if (pendingResult.isNullOrBlank()) {
                         currentErrorCallback?.invoke(errorMessage)
                     }
+                    currentCallback = null
+                    currentErrorCallback = null
                 }
 
                 override fun onResults(results: Bundle?) {
@@ -99,12 +128,116 @@ class AndroidSTTEngine(private val context: Context) : STTEngine {
                     } else {
                         currentErrorCallback?.invoke("No speech detected")
                     }
+                    currentCallback = null
+                    currentErrorCallback = null
                 }
 
                 override fun onPartialResults(partialResults: Bundle?) {}
 
                 override fun onEvent(eventType: Int, params: Bundle?) {}
-            })
+    }
+
+    init {
+        mainHandler.post { createRecognizer(preferOnDevice = true) }
+    }
+
+    private fun createRecognizer(preferOnDevice: Boolean) {
+        val useLocal = preferOnDevice &&
+            android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S &&
+            SpeechRecognizer.isOnDeviceRecognitionAvailable(context)
+        usingOnDeviceRecognizer = useLocal
+        recognizer = if (useLocal) {
+            SpeechRecognizer.createOnDeviceSpeechRecognizer(context)
+        } else {
+            SpeechRecognizer.createSpeechRecognizer(context)
+        }.also { it.setRecognitionListener(recognitionListener) }
+    }
+
+    private fun createRecognitionIntent(languageTag: String = recognitionLanguage): Intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+        putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+        putExtra(RecognizerIntent.EXTRA_LANGUAGE, languageTag)
+        putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, languageTag)
+        putExtra(RecognizerIntent.EXTRA_ONLY_RETURN_LANGUAGE_PREFERENCE, false)
+        putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
+        putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
+        putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, SILENCE_TIMEOUT_MS)
+    }
+
+
+    data class LanguageSupport(
+        val installedOnDevice: Boolean,
+        val downloadableOnDevice: Boolean,
+        val pendingOnDevice: Boolean,
+        val availableOnline: Boolean
+    )
+
+    /**
+     * Queries the active Android recognition service. Android 13+ exposes
+     * installed, downloadable, pending and online language lists separately.
+     */
+    fun checkLanguageSupport(languageTag: String, callback: (Result<LanguageSupport>) -> Unit) {
+        if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.TIRAMISU) {
+            callback(Result.failure(IllegalStateException("بررسی مدل زبان به اندروید ۱۳ یا جدیدتر نیاز دارد.")))
+            return
+        }
+        mainHandler.post {
+            val probe = runCatching { SpeechRecognizer.createSpeechRecognizer(context) }.getOrElse {
+                callback(Result.failure(it))
+                return@post
+            }
+            try {
+                probe.checkRecognitionSupport(
+                    createRecognitionIntent(languageTag),
+                    context.mainExecutor,
+                    object : RecognitionSupportCallback {
+                        override fun onSupportResult(support: android.speech.RecognitionSupport) {
+                            val tags = listOf(languageTag, Locale.forLanguageTag(languageTag).language)
+                            fun contains(values: List<String>): Boolean =
+                                values.any { value -> tags.any { tag -> value.equals(tag, true) } }
+                            callback(Result.success(LanguageSupport(
+                                installedOnDevice = contains(support.installedOnDeviceLanguages),
+                                downloadableOnDevice = contains(support.supportedOnDeviceLanguages),
+                                pendingOnDevice = contains(support.pendingOnDeviceLanguages),
+                                availableOnline = contains(support.onlineLanguages)
+                            )))
+                            probe.destroy()
+                        }
+
+                        override fun onError(error: Int) {
+                            callback(Result.failure(IllegalStateException("بررسی زبان در سرویس گفتار ناموفق بود (کد $error).")))
+                            probe.destroy()
+                        }
+                    }
+                )
+            } catch (error: Exception) {
+                probe.destroy()
+                callback(Result.failure(error))
+            }
+        }
+    }
+
+    /**
+     * Requests the Android recognition service to download the selected
+     * language model. Android may schedule the request instead of starting it.
+     */
+    fun requestLanguageModelDownload(languageTag: String, callback: (Result<Unit>) -> Unit) {
+        if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.TIRAMISU) {
+            callback(Result.failure(IllegalStateException("درخواست دانلود مدل زبان به اندروید ۱۳ یا جدیدتر نیاز دارد.")))
+            return
+        }
+        mainHandler.post {
+            val probe = runCatching { SpeechRecognizer.createSpeechRecognizer(context) }.getOrElse {
+                callback(Result.failure(it))
+                return@post
+            }
+            try {
+                probe.triggerModelDownload(createRecognitionIntent(languageTag))
+                callback(Result.success(Unit))
+            } catch (error: Exception) {
+                callback(Result.failure(error))
+            } finally {
+                mainHandler.postDelayed({ runCatching { probe.destroy() } }, 1500L)
+            }
         }
     }
 
@@ -112,18 +245,30 @@ class AndroidSTTEngine(private val context: Context) : STTEngine {
         currentCallback = onResult
         currentErrorCallback = onError
         pendingResult = null
+        onlineFallbackAttempted = false
         silenceStartTime = -1L
 
-        val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
-            putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-            putExtra(RecognizerIntent.EXTRA_LANGUAGE, Locale.getDefault())
-            putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
-            putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
-            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_CONFIDENCE_THRESHOLD, 0.1f)
-            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, SILENCE_TIMEOUT_MS)
+        if (!SpeechRecognizer.isRecognitionAvailable(context)) {
+            onError("Speech recognition is not available on this device")
+            return
         }
 
-        recognizer?.startListening(intent)
+        val currentRecognizer = recognizer
+        if (currentRecognizer == null) {
+            onError("Speech recognizer is not ready")
+            return
+        }
+
+        val intent = createRecognitionIntent()
+
+        try {
+            currentRecognizer.startListening(intent)
+        } catch (error: Exception) {
+            _isListening.value = false
+            currentErrorCallback = null
+            currentCallback = null
+            onError(error.message ?: "Unable to start speech recognition")
+        }
     }
 
     private fun stopListeningEarly() {
@@ -141,19 +286,21 @@ class AndroidSTTEngine(private val context: Context) : STTEngine {
         audioRecord?.release()
         audioRecord = null
         
-        val result = pendingResult
-        pendingResult = null
-        currentCallback = null
-        currentErrorCallback = null
-        return result
+        return pendingResult.also { pendingResult = null }
     }
 
     override fun isListening(): Boolean = _isListening.value
 
     override fun release() {
-        stop()
+        _isListening.value = false
+        currentCallback = null
+        currentErrorCallback = null
+        recognizer?.cancel()
         recognizer?.destroy()
         recognizer = null
+        runCatching { audioRecord?.stop() }
+        runCatching { audioRecord?.release() }
+        audioRecord = null
         scope.cancel()
     }
 
