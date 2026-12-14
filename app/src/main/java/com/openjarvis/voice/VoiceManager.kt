@@ -245,8 +245,7 @@ class VoiceManager(private val context: Context) {
         if (containsPersian && persianTtsEngine.isAvailable()) {
             persianTtsEngine.speak(text, onStart) { onDone?.invoke() }
         } else {
-            onStart()
-            ttsEngine.speak(text, onDone)
+            ttsEngine.speak(text, onStart, onDone)
         }
     }
 
