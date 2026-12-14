@@ -16,7 +16,7 @@ import java.util.concurrent.ConcurrentHashMap
 class AndroidTTSEngine(private val context: Context) {
     companion object {
         private const val TAG = "MX5-TTS"
-        private val SUPPORTED_LANGUAGES = setOf("fa-IR", "en-US", "en-AU", "es-ES", "de-DE")
+        private val SUPPORTED_LANGUAGES = setOf("fa-IR", "es-ES", "de-DE")
     }
 
     @Volatile private var tts: TextToSpeech? = null
