@@ -202,19 +202,19 @@ class VisionCaptureActivity : Activity() {
                 return
             }
             labeler.process(InputImage.fromBitmap(frame, 0))
-                .addOnSuccessListener { labels ->
+                .addOnSuccessListener(cameraExecutor) { labels ->
                     labels.filter { it.confidence >= 0.45f }.forEach { label ->
                         found[label.text] = (found[label.text] ?: 0) + 1
                     }
                     frame.recycle()
                     inspectFrame(index + 1)
                 }
-                .addOnFailureListener {
+                .addOnFailureListener(cameraExecutor) {
                     frame.recycle()
                     inspectFrame(index + 1)
                 }
         }
-        inspectFrame(0)
+        cameraExecutor.execute { inspectFrame(0) }
     }
 
     private fun captureAndDescribe() {
@@ -277,6 +277,7 @@ class VisionCaptureActivity : Activity() {
                     .addOnFailureListener {
                         val description = buildDescription(bitmap, emptyList(), objects)
                         detector.close()
+                        labeler.close()
                         bitmap.recycle()
                         file.delete()
                         isAnalyzing = false
