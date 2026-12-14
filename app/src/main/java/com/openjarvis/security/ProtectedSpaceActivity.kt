@@ -175,8 +175,17 @@ class ProtectedSpaceActivity : ComponentActivity(), TextToSpeech.OnInitListener 
             return
         }
         engine.language = Locale.forLanguageTag("fa-IR")
+        engine.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
+            override fun onStart(utteranceId: String?) {}
+            override fun onDone(utteranceId: String?) {
+                runOnUiThread { startVoiceRecognition() }
+            }
+            @Deprecated("Deprecated in Java")
+            override fun onError(utteranceId: String?) {
+                runOnUiThread { startVoiceRecognition() }
+            }
+        })
         engine.speak(question, TextToSpeech.QUEUE_FLUSH, null, "mx5_voice_challenge")
-        handler.postDelayed({ if (!waitingForAnswer && !inProtectedSpace) startVoiceRecognition() }, 1800L)
     }
 
     private fun startVoiceRecognition() {
