@@ -160,6 +160,13 @@ RULES:
                         else -> cleanCommand
                     }
 
+                    if (MusicPlayerRouter.isChangePlayerCommand(safeCommand)) {
+                        MusicPlayerRouter.clearPreferredPlayer(context)
+                        context.startActivity(MusicPlayerRouter.selectionIntent(context))
+                        _state.value = AgentState.Done("فهرست موزیک‌پلیرهای سازگار باز شد؛ انتخابت برای دفعات بعد ذخیره می‌شود.")
+                        return@withLock
+                    }
+
                     if (isMusicPlaybackCommand(safeCommand)) {
                         val requestedPlayer = MusicPlayerRouter.requestedPlayerName(safeCommand)
                         val query = extractMusicQuery(MusicPlayerRouter.stripPlayerClause(safeCommand))
@@ -171,14 +178,22 @@ RULES:
                                     _state.value = AgentState.Error("این آهنگ در کتابخانهٔ موسیقی گوشی پیدا نشد؛ از گوگل یا اینترنت چیزی پخش نکردم.")
                                 } else {
                                     runCatching {
-                                        val intent = MusicPlayerRouter.createPlaybackIntent(
-                                            context, track.uri, requestedPlayer
+                                        val preferred = MusicPlayerRouter.preferredPlayerPackage(context)
+                                        if (requestedPlayer.isNullOrBlank() && preferred.isNullOrBlank()) {
+                                            context.startActivity(MusicPlayerRouter.selectionIntent(context, track.uri))
+                                            "selection"
+                                        } else {
+                                            context.startActivity(MusicPlayerRouter.createPlaybackIntent(context, track.uri, requestedPlayer))
+                                            "played"
+                                        }
+                                    }.onSuccess { result ->
+                                        _state.value = AgentState.Done(
+                                            if (result == "selection") "آهنگ پیدا شد؛ یک موزیک‌پلیر از فهرست انتخاب کن. انتخابت ذخیره می‌شود."
+                                            else if (requestedPlayer.isNullOrBlank()) "«" + track.title + "» با موزیک‌پلیر انتخاب‌شده باز شد."
+                                            else "«" + track.title + "» با برنامهٔ " + requestedPlayer + " باز شد."
                                         )
-                                        context.startActivity(intent)
-                                    }.onSuccess {
-                                        _state.value = AgentState.Done(if (requestedPlayer.isNullOrBlank()) "«${track.title}» با موزیک‌پلیر انتخاب‌شده باز شد." else "«${track.title}» با برنامهٔ $requestedPlayer باز شد.")
-                                    }.onFailure {
-                                        _state.value = AgentState.Error("آهنگ پیدا شد، اما باز کردن موزیک‌پلیر ممکن نشد.")
+                                    }.onFailure { error ->
+                                        _state.value = AgentState.Error(error.message ?: "آهنگ پیدا شد، اما موزیک‌پلیر انتخاب‌شده قابل اجرا نیست. برای انتخاب برنامهٔ دیگر بگو «موزیک‌پلیر رو عوض کن».")
                                     }
                                 }
                             },
