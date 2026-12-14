@@ -52,6 +52,7 @@ class JarvisAccessibilityService : AccessibilityService() {
         }
 
         val selected = lockPrefs.getStringSet(KEY_SELECTED_APPS, emptySet()).orEmpty()
+        if (foreground in selected && !lockPrefs.getBoolean(KEY_VOICE_LOCK_ENABLED, true)) return
         val allowed = lockPrefs.getString(KEY_ALLOWED_PACKAGE, null)
 
         if (foreground in selected) {
@@ -214,6 +215,7 @@ class JarvisAccessibilityService : AccessibilityService() {
         const val KEY_SELECTED_APPS = "selected_packages"
         const val KEY_ALLOWED_PACKAGE = "allowed_package"
         const val KEY_RELOCK_DELAY_SECONDS = "relock_delay_seconds"
+        const val KEY_VOICE_LOCK_ENABLED = "voice_lock_enabled"
         const val DEFAULT_RELOCK_DELAY_SECONDS = 10
         const val MAX_RELOCK_DELAY_SECONDS = 300
 
