@@ -90,12 +90,13 @@ class JarvisAccessibilityService : AccessibilityService() {
         relockRunnable = null
     }
 
-    fun completeAppChallenge(targetPackage: String) {
-        if (targetPackage.isBlank() || challengePackage != targetPackage) return
+    fun completeAppChallenge(targetPackage: String): Boolean {
+        if (targetPackage.isBlank() || challengePackage != targetPackage) return false
         lockPrefs.edit().putString(KEY_ALLOWED_PACKAGE, targetPackage).apply()
         challengePackage = null
         lastProtectedPackage = targetPackage
         cancelRelock()
+        return true
     }
 
     fun failAppChallenge(targetPackage: String?) {
