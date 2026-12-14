@@ -90,6 +90,10 @@ class JarvisAccessibilityService : AccessibilityService() {
     private fun scheduleRelock(delaySeconds: Int) {
         cancelRelock()
         val allowed = lockPrefs.getString(KEY_ALLOWED_PACKAGE, null) ?: return
+        if (delaySeconds <= 0) {
+            lockPrefs.edit().remove(KEY_ALLOWED_PACKAGE).apply()
+            return
+        }
         val task = Runnable {
             if (lockPrefs.getString(KEY_ALLOWED_PACKAGE, null) == allowed) {
                 lockPrefs.edit().remove(KEY_ALLOWED_PACKAGE).apply()
