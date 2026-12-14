@@ -40,6 +40,8 @@ import com.google.mlkit.vision.objects.defaults.ObjectDetectorOptions
 import java.io.File
 import java.util.Locale
 import com.openjarvis.voice.VoiceManager
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.launch
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 import kotlin.math.max
@@ -57,7 +59,9 @@ class VisionCaptureActivity : Activity() {
     private lateinit var imageCapture: ImageCapture
     private lateinit var videoCapture: VideoCapture<Recorder>
     private var recording: Recording? = null
-    private val videoMode: Boolean by lazy { intent.getStringExtra(EXTRA_MODE) == MODE_VIDEO }
+    private val captureMode: String by lazy { intent.getStringExtra(EXTRA_MODE).orEmpty() }
+    private val videoMode: Boolean by lazy { captureMode == MODE_VIDEO }
+    private val ocrMode: Boolean by lazy { captureMode == MODE_OCR }
     private lateinit var cameraExecutor: ExecutorService
     private var tts: TextToSpeech? = null
     private var ttsReady = false
@@ -97,7 +101,7 @@ class VisionCaptureActivity : Activity() {
             importantForAccessibility = android.view.View.IMPORTANT_FOR_ACCESSIBILITY_YES
         }
         captureButton = Button(this).apply {
-            text = if (videoMode) "ویدئوی ۵ ثانیه‌ای بگیر و توصیف کن" else "عکس بگیر و محیط را توضیح بده"
+            text = when { videoMode -> "ویدئوی ۵ ثانیه‌ای بگیر و توصیف کن"; ocrMode -> "از نوشته عکس بگیر و متن را بخوان"; else -> "عکس بگیر و محیط را توضیح بده" }
             contentDescription = text.toString()
             setOnClickListener { if (videoMode) recordShortClip() else captureAndDescribe() }
         }
@@ -241,6 +245,28 @@ class VisionCaptureActivity : Activity() {
     }
 
     private fun analyzeImage(file: File) {
+        if (ocrMode) {
+            val bitmapForText = BitmapFactory.decodeFile(file.absolutePath)
+            if (bitmapForText == null) {
+                isAnalyzing = false
+                captureButton.isEnabled = true
+                announce("تصویر نوشته خوانده نشد.")
+                file.delete()
+                return
+            }
+            lifecycleScope.launch {
+                val extracted = runCatching { VisionModule.getInstance(this@VisionCaptureActivity).extractText(bitmapForText) }.getOrDefault("")
+                bitmapForText.recycle()
+                file.delete()
+                isAnalyzing = false
+                captureButton.isEnabled = true
+                announce(
+                    if (extracted.isBlank()) "متن قابل تشخیصی پیدا نشد. این خوانشگر فعلاً برای نوشته‌های لاتین مناسب‌تر است و ممکن است فارسی را درست نخواند."
+                    else "متن شناسایی‌شده: $extracted"
+                )
+            }
+            return
+        }
         val bitmap = BitmapFactory.decodeFile(file.absolutePath)
         if (bitmap == null) {
             isAnalyzing = false
@@ -430,6 +456,7 @@ class VisionCaptureActivity : Activity() {
     companion object {
         const val EXTRA_MODE = "com.openjarvis.vision.MODE"
         const val MODE_VIDEO = "video"
+        const val MODE_OCR = "ocr"
         private const val REQUEST_CAMERA = 5102
     }
 }
