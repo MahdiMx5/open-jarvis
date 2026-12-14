@@ -3,6 +3,9 @@ package com.openjarvis.security
 import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.provider.Settings
+import android.content.pm.ResolveInfo
+import com.openjarvis.accessibility.JarvisAccessibilityService
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -19,6 +22,9 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.ui.Alignment
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
@@ -47,6 +53,11 @@ class ProtectedSpaceActivity : ComponentActivity(), TextToSpeech.OnInitListener 
     private var enabled by mutableStateOf(true)
     private var status by mutableStateOf("برای ورود، ابتدا اثر انگشت را تأیید کن.")
     private var inProtectedSpace by mutableStateOf(false)
+    private var appLockTargetPackage: String? = null
+    private var installedApps by mutableStateOf<List<Pair<String, String>>>(emptyList())
+    private var selectedAppPackages by mutableStateOf<Set<String>>(emptySet())
+    private var relockDelaySeconds by mutableIntStateOf(JarvisAccessibilityService.DEFAULT_RELOCK_DELAY_SECONDS)
+    private var showAppPicker by mutableStateOf(false)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -61,6 +72,14 @@ class ProtectedSpaceActivity : ComponentActivity(), TextToSpeech.OnInitListener 
         timeoutSeconds = prefs.getInt("timeout_seconds", 8).coerceIn(5, 30)
         enabled = prefs.getBoolean("enabled", true)
         tts = TextToSpeech(this, this)
+        appLockTargetPackage = intent.getStringExtra(JarvisAccessibilityService.EXTRA_APP_LOCK_PACKAGE)
+        val appLockPrefs = getSharedPreferences(JarvisAccessibilityService.LOCK_PREFS, MODE_PRIVATE)
+        selectedAppPackages = appLockPrefs.getStringSet(JarvisAccessibilityService.KEY_SELECTED_APPS, emptySet())?.toSet() ?: emptySet()
+        relockDelaySeconds = appLockPrefs.getInt(
+            JarvisAccessibilityService.KEY_RELOCK_DELAY_SECONDS,
+            JarvisAccessibilityService.DEFAULT_RELOCK_DELAY_SECONDS
+        ).coerceIn(0, JarvisAccessibilityService.MAX_RELOCK_DELAY_SECONDS)
+        installedApps = loadLaunchableApps()
 
         setContent {
             OpenJarvisTheme {
@@ -113,11 +132,82 @@ class ProtectedSpaceActivity : ComponentActivity(), TextToSpeech.OnInitListener 
                                 "هر صدایی که پاسخ تعیین‌شده را درست بیان کند پذیرفته می‌شود؛ تشخیص هویت گوینده انجام نمی‌شود.",
                                 style = MaterialTheme.typography.bodySmall
                             )
+                            Divider()
+                            Text("قفل برنامه‌های انتخابی شیائومی", style = MaterialTheme.typography.titleMedium)
+                            Text(
+                                "MX5 قفل خودِ شیائومی را تغییر نمی‌دهد؛ فقط پس از بازشدن برنامه، اثر انگشت و سؤال صوتی را بررسی می‌کند.",
+                                style = MaterialTheme.typography.bodySmall
+                            )
+                            OutlinedButton(onClick = { showAppPicker = true }, modifier = Modifier.fillMaxWidth()) {
+                                Text("انتخاب برنامه‌ها (" + selectedAppPackages.size + ")")
+                            }
+                            Text("مهلت قفل مجدد پس از خروج: ${formatDelay(relockDelaySeconds)}")
+                            Slider(
+                                value = relockDelaySeconds.toFloat(),
+                                onValueChange = { relockDelaySeconds = it.toInt().coerceIn(0, 300) },
+                                valueRange = 0f..300f,
+                                steps = 29
+                            )
+                            Text("برای فعال‌شدن قفل برنامه‌ها، سرویس دسترس‌پذیری MX5 باید روشن باشد.")
+                            OutlinedButton(
+                                onClick = { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) },
+                                modifier = Modifier.fillMaxWidth()
+                            ) { Text("رفتن به تنظیمات دسترس‌پذیری") }
+                            if (showAppPicker) {
+                                AlertDialog(
+                                    onDismissRequest = { showAppPicker = false },
+                                    title = { Text("برنامه‌های نصب‌شده") },
+                                    text = {
+                                        LazyColumn(Modifier.heightIn(max = 420.dp)) {
+                                            items(installedApps, key = { it.first }) { app ->
+                                                Row(
+                                                    Modifier.fillMaxWidth().padding(vertical = 6.dp),
+                                                    verticalAlignment = Alignment.CenterVertically
+                                                ) {
+                                                    Checkbox(
+                                                        checked = app.first in selectedAppPackages,
+                                                        onCheckedChange = { checked ->
+                                                            selectedAppPackages = if (checked) selectedAppPackages + app.first
+                                                            else selectedAppPackages - app.first
+                                                        }
+                                                    )
+                                                    Text(app.second, modifier = Modifier.weight(1f))
+                                                }
+                                            }
+                                        }
+                                    },
+                                    confirmButton = {
+                                        TextButton(onClick = { showAppPicker = false }) { Text("تمام") }
+                                    }
+                                )
+                            }
                         }
                     }
                 }
             }
         }
+        if (appLockTargetPackage != null) {
+            window.decorView.post { beginEntry() }
+        }
+    }
+
+    private fun loadLaunchableApps(): List<Pair<String, String>> {
+        val launcherIntent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+        return packageManager.queryIntentActivities(launcherIntent, PackageManager.MATCH_ALL)
+            .mapNotNull { info: ResolveInfo ->
+                val pkg = info.activityInfo?.packageName ?: return@mapNotNull null
+                if (pkg == packageName) return@mapNotNull null
+                pkg to info.loadLabel(packageManager).toString()
+            }
+            .distinctBy { it.first }
+            .sortedBy { it.second.lowercase(Locale.ROOT) }
+    }
+
+    private fun formatDelay(seconds: Int): String = when {
+        seconds == 0 -> "فوری"
+        seconds < 60 -> "$seconds ثانیه"
+        seconds % 60 == 0 -> "${seconds / 60} دقیقه"
+        else -> "${seconds / 60} دقیقه و ${seconds % 60} ثانیه"
     }
 
     private fun saveSettings() {
@@ -126,6 +216,10 @@ class ProtectedSpaceActivity : ComponentActivity(), TextToSpeech.OnInitListener 
             .putString("answer", answer.trim())
             .putInt("timeout_seconds", timeoutSeconds.coerceIn(5, 30))
             .putBoolean("enabled", enabled)
+            .apply()
+        getSharedPreferences(JarvisAccessibilityService.LOCK_PREFS, MODE_PRIVATE).edit()
+            .putStringSet(JarvisAccessibilityService.KEY_SELECTED_APPS, selectedAppPackages.toSet())
+            .putInt(JarvisAccessibilityService.KEY_RELOCK_DELAY_SECONDS, relockDelaySeconds.coerceIn(0, 300))
             .apply()
         status = "تنظیمات قفل صوتی ذخیره شد."
     }
@@ -151,6 +245,7 @@ class ProtectedSpaceActivity : ComponentActivity(), TextToSpeech.OnInitListener 
                 override fun onAuthenticationError(errorCode: Int, errString: CharSequence) {
                     super.onAuthenticationError(errorCode, errString)
                     status = "تأیید اثر انگشت انجام نشد: $errString"
+                    if (appLockTargetPackage != null) closeProtectedSpace("تأیید انجام نشد؛ برنامه بسته ماند.")
                 }
                 override fun onAuthenticationFailed() {
                     super.onAuthenticationFailed()
@@ -213,10 +308,16 @@ class ProtectedSpaceActivity : ComponentActivity(), TextToSpeech.OnInitListener 
                     waitingForAnswer = false
                     cancelTimeout()
                     if (normalize(spoken) == normalize(expected) && expected.isNotBlank()) {
-                        inProtectedSpace = true
-                        status = "پاسخ صحیح بود؛ دسترسی باز شد."
                         recognizer?.destroy()
                         recognizer = null
+                        val target = appLockTargetPackage
+                        if (target != null) {
+                            JarvisAccessibilityService.instance?.completeAppChallenge(target)
+                            finish()
+                        } else {
+                            inProtectedSpace = true
+                            status = "پاسخ صحیح بود؛ دسترسی باز شد."
+                        }
                     } else {
                         closeProtectedSpace("پاسخ صحیح نبود؛ دسترسی بسته شد.")
                     }
@@ -253,6 +354,17 @@ class ProtectedSpaceActivity : ComponentActivity(), TextToSpeech.OnInitListener 
     }
 
     private fun closeProtectedSpace(message: String) {
+        val target = appLockTargetPackage
+        if (target != null) {
+            JarvisAccessibilityService.instance?.failAppChallenge(target)
+            appLockTargetPackage = null
+            waitingForAnswer = false
+            cancelTimeout()
+            runCatching { recognizer?.cancel(); recognizer?.destroy() }
+            recognizer = null
+            finish()
+            return
+        }
         waitingForAnswer = false
         cancelTimeout()
         runCatching { recognizer?.cancel(); recognizer?.destroy() }
