@@ -12,10 +12,12 @@ import android.speech.tts.TextToSpeech
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import java.util.Locale
+import com.openjarvis.voice.VoiceManager
 
 class ContactCallActivity : Activity() {
     private var tts: TextToSpeech? = null
     private var ttsReady = false
+    private var voiceManager: VoiceManager? = null
     private var requestedName = ""
     private var pendingCallNumber: String? = null
 
@@ -24,6 +26,7 @@ class ContactCallActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         requestedName = intent.getStringExtra(EXTRA_NAME).orEmpty().trim()
+        voiceManager = runCatching { VoiceManager(this) }.getOrNull()
         tts = TextToSpeech(this) { status ->
             ttsReady = status == TextToSpeech.SUCCESS
             if (ttsReady) tts?.language = Locale("fa", "IR")
@@ -112,7 +115,8 @@ class ContactCallActivity : Activity() {
     }
 
     private fun announce(message: String) {
-        if (ttsReady) tts?.speak(message, TextToSpeech.QUEUE_FLUSH, null, "mx5_contact")
+        if (voiceManager != null) voiceManager?.testSpeak(message)
+        else if (ttsReady) tts?.speak(message, TextToSpeech.QUEUE_FLUSH, null, "mx5_contact")
     }
 
     private fun announceAndFinish(message: String) {
@@ -142,6 +146,7 @@ class ContactCallActivity : Activity() {
     }
 
     override fun onDestroy() {
+        voiceManager?.stopSpeaking()
         tts?.stop()
         tts?.shutdown()
         super.onDestroy()
