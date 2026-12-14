@@ -3,35 +3,110 @@ package com.openjarvis.accessibility
 import android.accessibilityservice.AccessibilityService
 import android.accessibilityservice.AccessibilityServiceInfo
 import android.content.Intent
-import android.content.pm.PackageManager
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.runBlocking
+import android.os.Handler
+import android.os.Looper
 
 class JarvisAccessibilityService : AccessibilityService() {
+
+    private val lockHandler = Handler(Looper.getMainLooper())
+    private var relockRunnable: Runnable? = null
+    private var lastProtectedPackage: String? = null
+    private var challengePackage: String? = null
+    private val lockPrefs by lazy { getSharedPreferences(LOCK_PREFS, MODE_PRIVATE) }
 
     override fun onServiceConnected() {
         super.onServiceConnected()
         instance = this
-        
         val info = AccessibilityServiceInfo().apply {
-            eventTypes = AccessibilityEvent.TYPES_ALL_MASK
+            eventTypes = AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED or
+                AccessibilityEvent.TYPE_WINDOWS_CHANGED
             feedbackType = AccessibilityServiceInfo.FEEDBACK_GENERIC
-            flags = AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS or 
-                   AccessibilityServiceInfo.FLAG_REQUEST_ENHANCED_WEB_ACCESSIBILITY
+            flags = AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS
             notificationTimeout = 100
         }
         serviceInfo = info
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
+        val foreground = event?.packageName?.toString()?.takeIf { it.isNotBlank() } ?: return
+        if (foreground == packageName) return
+
+        val selected = lockPrefs.getStringSet(KEY_SELECTED_APPS, emptySet()).orEmpty()
+        val allowed = lockPrefs.getString(KEY_ALLOWED_PACKAGE, null)
+
+        if (foreground in selected) {
+            cancelRelock()
+            if (allowed == foreground) {
+                lastProtectedPackage = foreground
+                return
+            }
+            if (challengePackage == foreground) return
+
+            // Switching directly from one protected app to another invalidates the old session.
+            if (lastProtectedPackage != null && lastProtectedPackage != foreground) {
+                lockPrefs.edit().remove(KEY_ALLOWED_PACKAGE).apply()
+            }
+            lastProtectedPackage = foreground
+            challengePackage = foreground
+            try {
+                startActivity(Intent(this, com.openjarvis.security.ProtectedSpaceActivity::class.java).apply {
+                    putExtra(EXTRA_APP_LOCK_PACKAGE, foreground)
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+                })
+            } catch (_: Exception) {
+                challengePackage = null
+                performGlobalAction(GLOBAL_ACTION_HOME)
+            }
+            return
+        }
+
+        // Do not count MX5's own challenge/settings screens as leaving the protected app.
+        if (allowed != null && lastProtectedPackage == allowed) {
+            scheduleRelock(lockPrefs.getInt(KEY_RELOCK_DELAY_SECONDS, DEFAULT_RELOCK_DELAY_SECONDS))
+        }
     }
 
-    override fun onInterrupt() {
+    private fun scheduleRelock(delaySeconds: Int) {
+        cancelRelock()
+        val allowed = lockPrefs.getString(KEY_ALLOWED_PACKAGE, null) ?: return
+        val task = Runnable {
+            if (lockPrefs.getString(KEY_ALLOWED_PACKAGE, null) == allowed) {
+                lockPrefs.edit().remove(KEY_ALLOWED_PACKAGE).apply()
+            }
+            relockRunnable = null
+        }
+        relockRunnable = task
+        lockHandler.postDelayed(task, delaySeconds.coerceIn(0, MAX_RELOCK_DELAY_SECONDS) * 1000L)
     }
+
+    private fun cancelRelock() {
+        relockRunnable?.let(lockHandler::removeCallbacks)
+        relockRunnable = null
+    }
+
+    fun completeAppChallenge(targetPackage: String) {
+        if (targetPackage.isBlank() || challengePackage != targetPackage) return
+        lockPrefs.edit().putString(KEY_ALLOWED_PACKAGE, targetPackage).apply()
+        challengePackage = null
+        lastProtectedPackage = targetPackage
+        cancelRelock()
+    }
+
+    fun failAppChallenge(targetPackage: String?) {
+        if (targetPackage == null || challengePackage == targetPackage) {
+            challengePackage = null
+            lockPrefs.edit().remove(KEY_ALLOWED_PACKAGE).apply()
+            lastProtectedPackage = null
+            performGlobalAction(GLOBAL_ACTION_HOME)
+        }
+    }
+
+    override fun onInterrupt() = Unit
 
     override fun onDestroy() {
+        cancelRelock()
         instance = null
         super.onDestroy()
     }
@@ -43,22 +118,14 @@ class JarvisAccessibilityService : AccessibilityService() {
             intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             startActivity(intent)
             true
-        } catch (_: Exception) {
-            false
-        }
+        } catch (_: Exception) { false }
     }
 
     fun openAppByLabel(label: String): Boolean {
-        val pm = packageManager
-        val intent = Intent(Intent.ACTION_MAIN, null).apply {
-            addCategory(Intent.CATEGORY_LAUNCHER)
-        }
-        
-        val apps = pm.queryIntentActivities(intent, 0)
+        val intent = Intent(Intent.ACTION_MAIN, null).addCategory(Intent.CATEGORY_LAUNCHER)
         val normalizedLabel = label.lowercase()
-        
-        for (app in apps) {
-            val appLabel = app.loadLabel(pm).toString().lowercase()
+        for (app in packageManager.queryIntentActivities(intent, 0)) {
+            val appLabel = app.loadLabel(packageManager).toString().lowercase()
             if (appLabel.contains(normalizedLabel) || normalizedLabel.contains(appLabel)) {
                 return openAppByPackage(app.activityInfo.packageName)
             }
@@ -69,39 +136,29 @@ class JarvisAccessibilityService : AccessibilityService() {
     fun tapByText(text: String): Boolean {
         val rootNode = rootInActiveWindow ?: return false
         val node = findNodeByText(rootNode, text)
-        if (node != null) {
-            val result = node.performAction(AccessibilityNodeInfo.ACTION_CLICK)
-            node.recycle()
-            rootNode.recycle()
-            return result
-        }
+        val result = node?.performAction(AccessibilityNodeInfo.ACTION_CLICK) == true
+        node?.recycle()
         rootNode.recycle()
-        return false
+        return result
     }
 
     fun typeText(text: String): Boolean {
         val rootNode = rootInActiveWindow ?: return false
         val focused = rootNode.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
-        if (focused != null) {
+        val result = if (focused != null) {
             val arguments = android.os.Bundle().apply {
                 putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, text)
             }
-            val result = focused.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, arguments)
-            focused.recycle()
-            rootNode.recycle()
-            return result
-        }
+            focused.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, arguments)
+        } else false
+        focused?.recycle()
         rootNode.recycle()
-        return false
+        return result
     }
 
     fun getActivePackageName(): String? {
         val root = rootInActiveWindow ?: return null
-        return try {
-            root.packageName?.toString()
-        } finally {
-            root.recycle()
-        }
+        return try { root.packageName?.toString() } finally { root.recycle() }
     }
 
     fun pressBack() = performGlobalAction(GLOBAL_ACTION_BACK)
@@ -111,15 +168,12 @@ class JarvisAccessibilityService : AccessibilityService() {
     private fun findNodeByText(root: AccessibilityNodeInfo, text: String): AccessibilityNodeInfo? {
         val normalizedText = text.trim().lowercase()
         if (normalizedText.isEmpty()) return null
-
         val queue = ArrayDeque<AccessibilityNodeInfo>()
         queue.add(root)
-
         while (queue.isNotEmpty()) {
             val node = queue.removeFirst()
             val nodeText = node.text?.toString()?.lowercase()
             val contentDesc = node.contentDescription?.toString()?.lowercase()
-
             if ((nodeText?.contains(normalizedText) == true ||
                     contentDesc?.contains(normalizedText) == true) &&
                 node.isClickable && node.isVisibleToUser
@@ -129,17 +183,21 @@ class JarvisAccessibilityService : AccessibilityService() {
                 while (queue.isNotEmpty()) queue.removeFirst().recycle()
                 return result
             }
-
-            for (i in 0 until node.childCount) {
-                node.getChild(i)?.let(queue::add)
-            }
+            for (i in 0 until node.childCount) node.getChild(i)?.let(queue::add)
             if (node !== root) node.recycle()
         }
-
         return null
     }
 
     companion object {
+        const val EXTRA_APP_LOCK_PACKAGE = "app_lock_package"
+        const val LOCK_PREFS = "mx5_app_lock"
+        const val KEY_SELECTED_APPS = "selected_packages"
+        const val KEY_ALLOWED_PACKAGE = "allowed_package"
+        const val KEY_RELOCK_DELAY_SECONDS = "relock_delay_seconds"
+        const val DEFAULT_RELOCK_DELAY_SECONDS = 10
+        const val MAX_RELOCK_DELAY_SECONDS = 300
+
         var instance: JarvisAccessibilityService? = null
             private set
     }
