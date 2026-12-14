@@ -13,6 +13,7 @@ class JarvisAccessibilityService : AccessibilityService() {
     private val lockHandler = Handler(Looper.getMainLooper())
     private var relockRunnable: Runnable? = null
     private var lastProtectedPackage: String? = null
+    private var lastObservedPackage: String? = null
     private var challengePackage: String? = null
     private val lockPrefs by lazy { getSharedPreferences(LOCK_PREFS, MODE_PRIVATE) }
 
@@ -31,6 +32,9 @@ class JarvisAccessibilityService : AccessibilityService() {
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         val foreground = event?.packageName?.toString()?.takeIf { it.isNotBlank() } ?: return
+        if (foreground == lastObservedPackage) return
+        val previousForeground = lastObservedPackage
+        lastObservedPackage = foreground
         if (foreground == packageName) return
 
         val selected = lockPrefs.getStringSet(KEY_SELECTED_APPS, emptySet()).orEmpty()
@@ -63,7 +67,7 @@ class JarvisAccessibilityService : AccessibilityService() {
         }
 
         // Do not count MX5's own challenge/settings screens as leaving the protected app.
-        if (allowed != null && lastProtectedPackage == allowed) {
+        if (allowed != null && lastProtectedPackage == allowed && previousForeground == allowed) {
             scheduleRelock(lockPrefs.getInt(KEY_RELOCK_DELAY_SECONDS, DEFAULT_RELOCK_DELAY_SECONDS))
         }
     }
