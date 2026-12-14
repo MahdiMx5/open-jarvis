@@ -39,6 +39,11 @@
         tools:targetApi="34">
 
         <activity
+            android:name=".security.ProtectedSpaceActivity"
+            android:exported="false"
+            android:theme="@style/Theme.OpenJarvis" />
+
+        <activity
             android:name=".ui.auth.AuthActivity"
             android:exported="true"
             android:theme="@style/Theme.OpenJarvis">
