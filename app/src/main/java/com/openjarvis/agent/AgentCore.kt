@@ -178,7 +178,13 @@ RULES:
                     }
 
                     if (isVideoCaptureCommand(safeCommand)) {
-                        _state.value = AgentState.Error("ضبط ویدئو و تحلیل پیوستهٔ آن هنوز پیاده‌سازی نشده است؛ فعلاً می‌توانم یک عکس بگیرم و اشیای قابل تشخیص و رنگ تقریبی آن‌ها را توضیح بدهم.")
+                        _state.value = AgentState.Running("دوربین برای ضبط و بررسی ویدئو باز می‌شود...")
+                        context.startActivity(
+                            Intent(context, VisionCaptureActivity::class.java)
+                                .putExtra(VisionCaptureActivity.EXTRA_MODE, VisionCaptureActivity.MODE_VIDEO)
+                                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        )
+                        _state.value = AgentState.Done("ضبط ویدئوی کوتاه آغاز می‌شود؛ پس از بررسی چند فریم، خلاصهٔ صوتی اعلام خواهد شد.")
                         return@withLock
                     }
 
