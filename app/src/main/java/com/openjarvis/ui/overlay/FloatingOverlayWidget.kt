@@ -142,6 +142,7 @@ fun FloatingOverlayWidget(
             CollapsedPill(
                 agentState = agentState,
                 onClick = { isExpanded = true },
+                onClose = onClose,
                 modifier = modifier
             )
         }
@@ -152,6 +153,7 @@ fun FloatingOverlayWidget(
 private fun CollapsedPill(
     agentState: AgentState,
     onClick: () -> Unit,
+    onClose: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val infiniteTransition = rememberInfiniteTransition()
@@ -184,7 +186,7 @@ private fun CollapsedPill(
 
     Surface(
         modifier = modifier
-            .width(140.dp)
+            .width(176.dp)
             .height(48.dp)
             .pointerInput(Unit) {
                 detectTapGestures(onTap = { onClick() })
@@ -228,8 +230,17 @@ private fun CollapsedPill(
                     fontSize = 11.sp,
                     letterSpacing = 4.sp,
                     color = VoidColor.TextDisabled
-                )
+                ),
+                modifier = Modifier.weight(1f)
             )
+
+            IconButton(onClick = onClose, modifier = Modifier.size(32.dp)) {
+                Icon(
+                    imageVector = Icons.Default.Close,
+                    contentDescription = "بستن دکمه شناور MX5",
+                    tint = VoidColor.Red
+                )
+            }
         }
     }
 }
