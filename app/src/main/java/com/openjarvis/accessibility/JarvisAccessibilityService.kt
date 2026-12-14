@@ -35,7 +35,21 @@ class JarvisAccessibilityService : AccessibilityService() {
         if (foreground == lastObservedPackage) return
         val previousForeground = lastObservedPackage
         lastObservedPackage = foreground
-        if (foreground == packageName) return
+
+        val homeIntent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
+        val homePackage = packageManager.resolveActivity(homeIntent, 0)?.activityInfo?.packageName
+        if (foreground == homePackage && challengePackage != null) {
+            challengePackage = null
+        }
+
+        val allowedBeforeEvent = lockPrefs.getString(KEY_ALLOWED_PACKAGE, null)
+        if (foreground == packageName) {
+            if (allowedBeforeEvent != null && lastProtectedPackage == allowedBeforeEvent &&
+                previousForeground == allowedBeforeEvent) {
+                scheduleRelock(lockPrefs.getInt(KEY_RELOCK_DELAY_SECONDS, DEFAULT_RELOCK_DELAY_SECONDS))
+            }
+            return
+        }
 
         val selected = lockPrefs.getStringSet(KEY_SELECTED_APPS, emptySet()).orEmpty()
         val allowed = lockPrefs.getString(KEY_ALLOWED_PACKAGE, null)
