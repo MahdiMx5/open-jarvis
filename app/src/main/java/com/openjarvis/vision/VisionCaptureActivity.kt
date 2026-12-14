@@ -128,7 +128,11 @@ class VisionCaptureActivity : Activity() {
                         .build()
                 )
                 provider.unbindAll()
-                provider.bindToLifecycle(this, CameraSelector.DEFAULT_BACK_CAMERA, preview, imageCapture, videoCapture)
+                if (videoMode) {
+                    provider.bindToLifecycle(this, CameraSelector.DEFAULT_BACK_CAMERA, preview, videoCapture)
+                } else {
+                    provider.bindToLifecycle(this, CameraSelector.DEFAULT_BACK_CAMERA, preview, imageCapture)
+                }
                 previewView.postDelayed({
                     if (!isFinishing) {
                         if (videoMode) recordShortClip() else captureAndDescribe()
@@ -271,6 +275,7 @@ class VisionCaptureActivity : Activity() {
         if (bitmap == null) {
             isAnalyzing = false
             captureButton.isEnabled = true
+            file.delete()
             announce("تصویر خوانده نشد.")
             return
         }
