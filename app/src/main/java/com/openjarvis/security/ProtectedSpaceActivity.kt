@@ -316,9 +316,12 @@ class ProtectedSpaceActivity : ComponentActivity(), TextToSpeech.OnInitListener 
                             if (accessibility == null) {
                                 closeProtectedSpace("سرویس قفل MX5 فعال نیست؛ برنامه بسته ماند.")
                             } else {
-                                accessibility.completeAppChallenge(target)
-                                appLockTargetPackage = null
-                                finish()
+                                if (accessibility.completeAppChallenge(target)) {
+                                    appLockTargetPackage = null
+                                    finish()
+                                } else {
+                                    closeProtectedSpace("درخواست قفل معتبر نبود؛ برنامه بسته ماند.")
+                                }
                             }
                         } else {
                             inProtectedSpace = true
@@ -362,7 +365,14 @@ class ProtectedSpaceActivity : ComponentActivity(), TextToSpeech.OnInitListener 
     private fun closeProtectedSpace(message: String) {
         val target = appLockTargetPackage
         if (target != null) {
-            JarvisAccessibilityService.instance?.failAppChallenge(target)
+            val accessibility = JarvisAccessibilityService.instance
+            if (accessibility != null) {
+                accessibility.failAppChallenge(target)
+            } else {
+                runCatching {
+                    startActivity(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                }
+            }
             appLockTargetPackage = null
             waitingForAnswer = false
             cancelTimeout()
