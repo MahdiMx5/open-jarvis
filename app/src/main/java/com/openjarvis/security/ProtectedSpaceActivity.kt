@@ -411,6 +411,15 @@ class ProtectedSpaceActivity : ComponentActivity(), TextToSpeech.OnInitListener 
         if (ttsReady) tts?.language = Locale.forLanguageTag("fa-IR")
     }
 
+    @Deprecated("Deprecated in Java")
+    override fun onBackPressed() {
+        if (appLockTargetPackage != null) {
+            closeProtectedSpace("ورود لغو شد؛ برنامه بسته ماند.")
+        } else {
+            super.onBackPressed()
+        }
+    }
+
     override fun onPause() {
         if (inProtectedSpace) closeProtectedSpace("با خروج از صفحه، محیط محافظت‌شده قفل شد.")
         super.onPause()
