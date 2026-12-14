@@ -186,14 +186,16 @@ class VisionCaptureActivity : Activity() {
                 labeler.close()
                 retriever.release()
                 file.delete()
-                captureButton.isEnabled = true
                 val summary = found.entries.sortedByDescending { it.value }.take(7)
                     .map { translateLabel(it.key) }
-                announce(
-                    if (summary.isEmpty()) "در ویدئوی کوتاه چیزی را با اطمینان شناسایی نکردم."
-                    else "در ویدئوی پنج‌ثانیه‌ای این موارد دیده شدند: " + summary.distinct().joinToString("، ") +
-                        ". این تحلیل خودکار و تقریبی است."
-                )
+                runOnUiThread {
+                    captureButton.isEnabled = true
+                    announce(
+                        if (summary.isEmpty()) "در ویدئوی کوتاه چیزی را با اطمینان شناسایی نکردم."
+                        else "در ویدئوی پنج‌ثانیه‌ای این موارد دیده شدند: " + summary.distinct().joinToString("، ") +
+                            ". این تحلیل خودکار و تقریبی است."
+                    )
+                }
                 return
             }
             val frame = retriever.getFrameAtTime(frameTimes[index], MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
