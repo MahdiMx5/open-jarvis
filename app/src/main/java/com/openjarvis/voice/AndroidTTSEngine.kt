@@ -27,6 +27,7 @@ class AndroidTTSEngine(private val context: Context) {
     @Volatile private var preferredLanguageTag = "fa-IR"
     @Volatile private var preferredVoiceName: String? = null
     private val completionCallbacks = ConcurrentHashMap<String, () -> Unit>()
+    private val startCallbacks = ConcurrentHashMap<String, () -> Unit>()
 
     init {
         tts = TextToSpeech(context) { status ->
@@ -34,15 +35,26 @@ class AndroidTTSEngine(private val context: Context) {
                 tts?.setSpeechRate(speechRate)
                 tts?.setPitch(pitch)
                 tts?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
-                    override fun onStart(utteranceId: String?) = Unit
+                    override fun onStart(utteranceId: String?) {
+                        utteranceId?.let { startCallbacks.remove(it)?.invoke() }
+                    }
                     override fun onDone(utteranceId: String?) {
-                        completionCallbacks.remove(utteranceId)?.invoke()
+                        utteranceId?.let {
+                            startCallbacks.remove(it)
+                            completionCallbacks.remove(it)?.invoke()
+                        }
                     }
                     override fun onError(utteranceId: String?) {
-                        completionCallbacks.remove(utteranceId)?.invoke()
+                        utteranceId?.let {
+                            startCallbacks.remove(it)
+                            completionCallbacks.remove(it)?.invoke()
+                        }
                     }
                     override fun onStop(utteranceId: String?, interrupted: Boolean) {
-                        completionCallbacks.remove(utteranceId)?.invoke()
+                        utteranceId?.let {
+                            startCallbacks.remove(it)
+                            completionCallbacks.remove(it)?.invoke()
+                        }
                     }
                 })
                 isReady = true
@@ -55,6 +67,10 @@ class AndroidTTSEngine(private val context: Context) {
     }
 
     fun speak(text: String, onDone: (() -> Unit)? = null) {
+        speak(text, {}, onDone)
+    }
+
+    fun speak(text: String, onStart: () -> Unit, onDone: (() -> Unit)? = null) {
         val clean = cleanText(text)
         if (clean.isBlank()) {
             onDone?.invoke()
@@ -71,9 +87,11 @@ class AndroidTTSEngine(private val context: Context) {
         }
 
         val utteranceId = "mx5_${UUID.randomUUID()}"
+        startCallbacks[utteranceId] = onStart
         if (onDone != null) completionCallbacks[utteranceId] = onDone
         val result = tts?.speak(clean, TextToSpeech.QUEUE_FLUSH, null, utteranceId)
         if (result == TextToSpeech.ERROR) {
+            startCallbacks.remove(utteranceId)
             completionCallbacks.remove(utteranceId)?.invoke()
             lastError = "موتور گفتار نتوانست متن را اجرا کند."
         }
@@ -187,6 +205,7 @@ class AndroidTTSEngine(private val context: Context) {
         tts?.stop()
         tts?.shutdown()
         tts = null
+        startCallbacks.clear()
         completionCallbacks.values.forEach { callback -> runCatching { callback() } }
         completionCallbacks.clear()
     }
