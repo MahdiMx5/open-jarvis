@@ -7,6 +7,9 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Color
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.media.MediaMetadataRetriever
 import android.speech.tts.TextToSpeech
 import android.view.Gravity
 import android.widget.Button
@@ -17,6 +20,13 @@ import androidx.camera.core.CameraSelector
 import androidx.camera.core.ImageCapture
 import androidx.camera.core.ImageCaptureException
 import androidx.camera.core.Preview
+import androidx.camera.video.FileOutputOptions
+import androidx.camera.video.Quality
+import androidx.camera.video.QualitySelector
+import androidx.camera.video.Recorder
+import androidx.camera.video.Recording
+import androidx.camera.video.VideoCapture
+import androidx.camera.video.VideoRecordEvent
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
 import androidx.core.app.ActivityCompat
@@ -45,6 +55,9 @@ class VisionCaptureActivity : Activity() {
     private lateinit var statusView: TextView
     private lateinit var captureButton: Button
     private lateinit var imageCapture: ImageCapture
+    private lateinit var videoCapture: VideoCapture<Recorder>
+    private var recording: Recording? = null
+    private val videoMode: Boolean by lazy { intent.getStringExtra(EXTRA_MODE) == MODE_VIDEO }
     private lateinit var cameraExecutor: ExecutorService
     private var tts: TextToSpeech? = null
     private var ttsReady = false
@@ -84,9 +97,9 @@ class VisionCaptureActivity : Activity() {
             importantForAccessibility = android.view.View.IMPORTANT_FOR_ACCESSIBILITY_YES
         }
         captureButton = Button(this).apply {
-            text = "عکس بگیر و محیط را توضیح بده"
+            text = if (videoMode) "ویدئوی ۵ ثانیه‌ای بگیر و توصیف کن" else "عکس بگیر و محیط را توضیح بده"
             contentDescription = text.toString()
-            setOnClickListener { captureAndDescribe() }
+            setOnClickListener { if (videoMode) recordShortClip() else captureAndDescribe() }
         }
         root.addView(statusView, LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
         root.addView(previewView, LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f)
@@ -105,13 +118,103 @@ class VisionCaptureActivity : Activity() {
                     .setCaptureMode(ImageCapture.CAPTURE_MODE_MINIMIZE_LATENCY)
                     .setTargetRotation(previewView.display.rotation)
                     .build()
+                videoCapture = VideoCapture.withOutput(
+                    Recorder.Builder()
+                        .setQualitySelector(QualitySelector.from(Quality.SD))
+                        .build()
+                )
                 provider.unbindAll()
-                provider.bindToLifecycle(this, CameraSelector.DEFAULT_BACK_CAMERA, preview, imageCapture)
-                previewView.postDelayed({ if (!isFinishing) captureAndDescribe() }, 1100L)
+                provider.bindToLifecycle(this, CameraSelector.DEFAULT_BACK_CAMERA, preview, imageCapture, videoCapture)
+                previewView.postDelayed({
+                    if (!isFinishing) {
+                        if (videoMode) recordShortClip() else captureAndDescribe()
+                    }
+                }, 1100L)
             } catch (error: Exception) {
                 announce("راه‌اندازی دوربین ناموفق بود. مجوز و دسترسی دوربین را بررسی کن.")
             }
         }, ContextCompat.getMainExecutor(this))
+    }
+
+    private fun recordShortClip() {
+        if (!::videoCapture.isInitialized || recording != null || isFinishing) return
+        captureButton.isEnabled = false
+        statusView.text = "در حال ضبط ویدئوی بی‌صدا به مدت پنج ثانیه..."
+        val file = File(cacheDir, "mx5_vision_video_${System.currentTimeMillis()}.mp4")
+        val options = FileOutputOptions.Builder(file).build()
+        try {
+            recording = videoCapture.output
+                .prepareRecording(this, options)
+                .start(ContextCompat.getMainExecutor(this)) { event ->
+                    if (event is VideoRecordEvent.Finalize) {
+                        recording = null
+                        if (event.hasError()) {
+                            captureButton.isEnabled = true
+                            announce("ضبط ویدئو ناموفق بود.")
+                            file.delete()
+                        } else {
+                            statusView.text = "ویدئو ضبط شد؛ چند فریم آن بررسی می‌شود."
+                            analyzeVideo(file)
+                        }
+                    }
+                }
+            Handler(Looper.getMainLooper()).postDelayed({ recording?.stop() }, 5000L)
+        } catch (_: Exception) {
+            recording = null
+            captureButton.isEnabled = true
+            announce("شروع ضبط ویدئو ممکن نشد.")
+            file.delete()
+        }
+    }
+
+    private fun analyzeVideo(file: File) {
+        val retriever = MediaMetadataRetriever()
+        try {
+            retriever.setDataSource(file.absolutePath)
+        } catch (_: Exception) {
+            retriever.release()
+            file.delete()
+            captureButton.isEnabled = true
+            announce("خواندن ویدئو ناموفق بود.")
+            return
+        }
+        val labeler = ImageLabeling.getClient(ImageLabelerOptions.DEFAULT_OPTIONS)
+        val found = linkedMapOf<String, Int>()
+        val frameTimes = listOf(0L, 1_000_000L, 2_000_000L, 3_000_000L, 4_000_000L)
+        fun inspectFrame(index: Int) {
+            if (index >= frameTimes.size) {
+                labeler.close()
+                retriever.release()
+                file.delete()
+                captureButton.isEnabled = true
+                val summary = found.entries.sortedByDescending { it.value }.take(7)
+                    .map { translateLabel(it.key) }
+                announce(
+                    if (summary.isEmpty()) "در ویدئوی کوتاه چیزی را با اطمینان شناسایی نکردم."
+                    else "در ویدئوی پنج‌ثانیه‌ای این موارد دیده شدند: " + summary.distinct().joinToString("، ") +
+                        ". این تحلیل خودکار و تقریبی است."
+                )
+                return
+            }
+            val frame = retriever.getFrameAtTime(frameTimes[index], MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+            if (frame == null) {
+                inspectFrame(index + 1)
+                return
+            }
+            labeler.process(InputImage.fromBitmap(frame, 0))
+                .addOnSuccessListener { labels ->
+                    labels.filter { it.confidence >= 0.45f }.forEach { label ->
+                        found[label.text] = (found[label.text] ?: 0) + 1
+                    }
+                    frame.recycle()
+                    inspectFrame(index + 1)
+                }
+                .addOnFailureListener {
+                    frame.recycle()
+                    inspectFrame(index + 1)
+                }
+        }
+        inspectFrame(0)
     }
 
     private fun captureAndDescribe() {
@@ -308,6 +411,7 @@ class VisionCaptureActivity : Activity() {
     }
 
     override fun onDestroy() {
+        recording?.stop()
         if (::cameraExecutor.isInitialized) cameraExecutor.shutdown()
         voiceManager?.stopSpeaking()
         tts?.stop()
@@ -316,6 +420,8 @@ class VisionCaptureActivity : Activity() {
     }
 
     companion object {
+        const val EXTRA_MODE = "com.openjarvis.vision.MODE"
+        const val MODE_VIDEO = "video"
         private const val REQUEST_CAMERA = 5102
         private val COLOR_TARGETS = setOf("car", "vehicle", "truck", "bus", "motorcycle", "bicycle")
     }
