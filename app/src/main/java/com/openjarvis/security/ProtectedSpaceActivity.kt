@@ -312,8 +312,14 @@ class ProtectedSpaceActivity : ComponentActivity(), TextToSpeech.OnInitListener 
                         recognizer = null
                         val target = appLockTargetPackage
                         if (target != null) {
-                            JarvisAccessibilityService.instance?.completeAppChallenge(target)
-                            finish()
+                            val accessibility = JarvisAccessibilityService.instance
+                            if (accessibility == null) {
+                                closeProtectedSpace("سرویس قفل MX5 فعال نیست؛ برنامه بسته ماند.")
+                            } else {
+                                accessibility.completeAppChallenge(target)
+                                appLockTargetPackage = null
+                                finish()
+                            }
                         } else {
                             inProtectedSpace = true
                             status = "پاسخ صحیح بود؛ دسترسی باز شد."
@@ -381,7 +387,11 @@ class ProtectedSpaceActivity : ComponentActivity(), TextToSpeech.OnInitListener 
                 beginEntry()
             } else {
                 pendingEntryAfterPermission = false
-                status = "مجوز میکروفون داده نشد؛ ورود انجام نشد."
+                if (appLockTargetPackage != null) {
+                    closeProtectedSpace("مجوز میکروفون داده نشد؛ برنامه بسته ماند.")
+                } else {
+                    status = "مجوز میکروفون داده نشد؛ ورود انجام نشد."
+                }
             }
         }
     }
