@@ -151,7 +151,8 @@ class VisionCaptureActivity : Activity() {
             return
         }
 
-        val labelsTask = ImageLabeling.getClient(ImageLabelerOptions.DEFAULT_OPTIONS).process(image)
+        val labeler = ImageLabeling.getClient(ImageLabelerOptions.DEFAULT_OPTIONS)
+        val labelsTask = labeler.process(image)
         val objectOptions = ObjectDetectorOptions.Builder()
             .setDetectorMode(ObjectDetectorOptions.SINGLE_IMAGE_MODE)
             .enableClassification()
@@ -163,6 +164,7 @@ class VisionCaptureActivity : Activity() {
                     .addOnSuccessListener { labels ->
                         val description = buildDescription(bitmap, labels.map { it.text to it.confidence }, objects)
                         detector.close()
+                        labeler.close()
                         bitmap.recycle()
                         file.delete()
                         isAnalyzing = false
@@ -181,6 +183,7 @@ class VisionCaptureActivity : Activity() {
             }
             .addOnFailureListener {
                 detector.close()
+                labeler.close()
                 bitmap.recycle()
                 file.delete()
                 isAnalyzing = false
@@ -198,7 +201,7 @@ class VisionCaptureActivity : Activity() {
             val rawLabel = item.labels.maxByOrNull { it.confidence }?.text ?: return@mapNotNull null
             val label = translateLabel(rawLabel)
             val rect = item.boundingBox
-            val color = if (label.lowercase(Locale.ROOT) in COLOR_TARGETS) {
+            val color = if (rawLabel.lowercase(Locale.ROOT) in COLOR_TARGETS) {
                 estimateColor(bitmap, rect.left, rect.top, rect.right, rect.bottom)
             } else null
             if (color != null) "$label با رنگ تقریبی $color" else label
