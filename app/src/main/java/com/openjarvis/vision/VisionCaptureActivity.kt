@@ -304,17 +304,22 @@ class VisionCaptureActivity : Activity() {
         if (visibleLabels.isNotEmpty()) parts += "موارد قابل تشخیص: " + visibleLabels.joinToString("، ")
 
         val objectDescriptions = objects.take(6).mapNotNull { item ->
-            val rawLabel = item.labels.maxByOrNull { it.confidence }?.text ?: return@mapNotNull null
-            val label = translateLabel(rawLabel)
-            val rect = item.boundingBox
-            val color = if (rawLabel.lowercase(Locale.ROOT) in COLOR_TARGETS) {
-                estimateColor(bitmap, rect.left, rect.top, rect.right, rect.bottom)
-            } else null
-            if (color != null) "$label با رنگ تقریبی $color" else label
+            item.labels.maxByOrNull { it.confidence }?.text?.let { translateLabel(it) }
         }.distinct()
 
         if (objectDescriptions.isNotEmpty()) {
             parts += "اشیای شناسایی‌شده: " + objectDescriptions.joinToString("، ")
+        }
+        val vehicleDetected = labels.any { it.first.lowercase(Locale.ROOT) in setOf("car", "vehicle", "automobile") }
+        if (vehicleDetected) {
+            val candidate = objects.maxByOrNull { it.boundingBox.width().toLong() * it.boundingBox.height().toLong() }
+            val box = candidate?.boundingBox
+            val estimated = box?.let { estimateColor(bitmap, it.left, it.top, it.right, it.bottom) }
+            parts += if (estimated == null) {
+                "برچسب ماشین در تصویر تشخیص داده شد، اما رنگ آن را نمی‌توانم با اطمینان مشخص کنم"
+            } else {
+                "احتمالاً ماشین در تصویر وجود دارد؛ رنگ غالب ناحیهٔ جسم شناسایی‌شده $estimated است و این تخمین ممکن است دقیق نباشد"
+            }
         }
         if (parts.isEmpty()) {
             return "نتوانستم مورد مشخصی را با اطمینان تشخیص بدهم. تصویر را واضح‌تر و با نور بهتر بگیر."
@@ -426,6 +431,5 @@ class VisionCaptureActivity : Activity() {
         const val EXTRA_MODE = "com.openjarvis.vision.MODE"
         const val MODE_VIDEO = "video"
         private const val REQUEST_CAMERA = 5102
-        private val COLOR_TARGETS = setOf("car", "vehicle", "truck", "bus", "motorcycle", "bicycle")
     }
 }
