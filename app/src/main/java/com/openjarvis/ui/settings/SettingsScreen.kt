@@ -251,7 +251,7 @@ fun SettingsScreen(
                 
                 SettingsToggleRow(
                     title = "دستیار صوتی",
-                    subtitle = "با میکروفون صحبت کن؛ فارسی و انگلیسی",
+                    subtitle = "با میکروفون صحبت کن؛ فارسی، اسپانیایی و آلمانی",
                     enabled = voiceEnabled,
                     onToggle = {
                         voiceEnabled = !voiceEnabled
