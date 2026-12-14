@@ -256,6 +256,16 @@ Answer in the user's language and clearly distinguish what the snippets establis
                         return@withLock
                     }
 
+                    val learningNote = LongTermMemoryStore.extractLearningRequest(safeCommand)
+                    if (learningNote != null) {
+                        val saved = longTermMemory.remember(learningNote)
+                        _state.value = AgentState.Done(
+                            if (saved) "اصلاح یا ترجیح صریحت ذخیره شد و در درخواست‌های مرتبط بعدی استفاده می‌شود."
+                            else "این اصلاح ذخیره نشد؛ اطلاعات محرمانه در حافظهٔ یادگیری نگهداری نمی‌شوند."
+                        )
+                        return@withLock
+                    }
+
                     if (!isConversationalCommand(safeCommand) && isFinancialTransferCommand(safeCommand)) {
                         _state.value = AgentState.Error(
                             "برای امنیت مالی، Open MX5 انتقال وجه، کارت‌به‌کارت و پرداخت را از طریق کنترل خودکار گوشی انجام نمی‌دهد. این کار را شخصاً در برنامهٔ رسمی بانک انجام بده."
