@@ -120,10 +120,12 @@ class VoiceManager(private val context: Context) {
     }
 
     fun getTtsLanguage(): String =
-        prefs.getString(KEY_TTS_LANGUAGE, getRecognitionLanguage()) ?: getRecognitionLanguage()
+        prefs.getString(KEY_TTS_LANGUAGE, getRecognitionLanguage())
+            ?.takeIf { it in setOf("fa-IR", "es-ES", "de-DE") }
+            ?: getRecognitionLanguage()
 
     fun setTtsLanguage(languageTag: String) {
-        val supported = setOf("fa-IR", "en-US", "en-AU", "es-ES", "de-DE")
+        val supported = setOf("fa-IR", "es-ES", "de-DE")
         val safeLanguage = languageTag.takeIf { it in supported } ?: "fa-IR"
         prefs.edit().putString(KEY_TTS_LANGUAGE, safeLanguage).apply()
         ttsEngine.setPreferredLanguage(safeLanguage)
