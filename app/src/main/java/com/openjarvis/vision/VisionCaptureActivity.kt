@@ -112,7 +112,7 @@ class VisionCaptureActivity : Activity() {
     }
 
     private fun startCamera() {
-        statusView.text = "دوربین فعال است؛ در حال آماده‌سازی عکس."
+        statusView.text = if (videoMode) "دوربین فعال است؛ ویدئوی کوتاه آماده می‌شود." else "دوربین فعال است؛ در حال آماده‌سازی عکس."
         val providerFuture = ProcessCameraProvider.getInstance(this)
         providerFuture.addListener({
             try {
@@ -278,6 +278,8 @@ class VisionCaptureActivity : Activity() {
         catch (_: Exception) {
             isAnalyzing = false
             captureButton.isEnabled = true
+            bitmap.recycle()
+            file.delete()
             announce("باز کردن تصویر ناموفق بود.")
             return
         }
